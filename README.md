@@ -28,7 +28,13 @@ git clone --depth 1 https://github.com/Wzhongkai/ucas-vlsi-course-rag.git
 cd ucas-vlsi-course-rag
 ```
 
-### Windows PowerShell
+### Windows
+
+Windows x64 先安装 Python 3.12 64 位。下载 [GitHub ZIP](https://github.com/Wzhongkai/ucas-vlsi-course-rag/archive/refs/heads/main.zip) 后完整解压，双击根目录的 **启动知识库.cmd**。首次联网安装项目依赖和约 95 MB 的检索模型，自动恢复四个数据库并打开网页。以后仍双击同一文件，已就绪的环境可以离线启动。大语言模型和个人密钥需在新电脑单独配置。
+
+已用 Git 克隆的用户在项目目录执行 `git pull --ff-only`，关闭旧服务后重新双击即可。使用自建课程库或纯笔记版时请沿用原来的 `run.py --open` 命令。
+
+也可以在 PowerShell 中手动准备和启动。
 
 ```powershell
 python -m venv .venv
