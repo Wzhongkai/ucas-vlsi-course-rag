@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>模型设置 · 超大规模集成电路</title>
+<link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/design.css"><link rel="stylesheet" href="/settings.css">
+<script defer src="/profile.js"></script><script defer src="/settings.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><img alt="" src="/icon.svg" width="38" height="38"><div>超大规模集成电路<small>VLSI　/　离线知识库</small></div></div>
+  <a id="back" href="/"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 12H4m7-7-7 7 7 7"/></svg>返回知识库</a>
+</header>
+<main class="preferences">
+  <h1>模型设置</h1>
+  <p class="lead">每次检索先查本机知识库，再按下方顺序生成解答。断网时直接使用本机模型。</p>
+  <p id="loading" role="status">正在读取可用服务…</p>
+  <form id="editor" autocomplete="off" hidden>
+    <div class="policy">
+      <strong>回答方式</strong>
+      <div class="switch">
+        <label><input name="policy" type="radio" id="auto" value="auto" checked>在线优先</label>
+        <label><input name="policy" type="radio" id="local-only" value="local">仅用本机</label>
+      </div>
+    </div>
+    <fieldset id="cli-panel">
+      <div class="cli-grid">
+        <div>
+          <label for="cli-provider">首选 CLI</label>
+          <select id="cli-provider"></select>
+        </div>
+        <div class="cli-detail" hidden>
+          <label for="cli-model">CLI 模型</label>
+          <input id="cli-model" list="cli-models" placeholder="留空使用默认模型" maxlength="96" spellcheck="false">
+          <datalist id="cli-models"></datalist>
+        </div>
+        <div class="cli-detail" hidden>
+          <label for="cli-level">思考强度</label>
+          <select id="cli-level"></select>
+        </div>
+        <p id="cli-intro">使用已登录的 Codex 或 agy，无需填写 API Key。</p>
+      </div>
+      <div class="cli-detail" hidden>
+        <div class="cli-actions">
+          <button type="button" id="cli-status">检查登录</button>
+          <button type="button" id="cli-list">读取模型列表</button>
+          <button type="button" id="cli-test" title="用当前型号发送一次“只回复 OK”，会使用少量额度">测试连接</button>
+          <span id="cli-result" role="status" aria-live="polite"></span>
+        </div>
+        <p id="cli-note"></p>
+        <div id="cli-effective" aria-live="polite"></div>
+        <label class="key-check"><input type="checkbox" id="api-backup" checked>CLI 失败时尝试下方在线 API，再退回本机</label>
+      </div>
+      <label class="key-check"><input type="checkbox" id="local-images">带图题仅用本机，文字题仍可在线作答</label>
+    </fieldset>
+    <div class="panels">
+      <fieldset id="online-panel">
+        <div class="title-row"><h2 id="cloud-title">在线 API</h2><span class="tag" id="cloud-status"></span></div>
+        <label for="cloud">在线服务</label><select id="cloud"></select>
+        <label for="model-name">模型名称</label><select id="model-name"></select>
+        <label for="level">思考模式</label><select id="level"></select>
+        <label for="secret">API Key</label>
+        <input id="secret" type="password" autocomplete="new-password" maxlength="2048" spellcheck="false" aria-describedby="key-note">
+        <label class="key-check"><input id="persist" type="checkbox" checked>持久化保存到本机加密文件（重启知识库后自动生效）</label>
+        <label class="key-check" id="reuse-row" hidden><input id="reuse" type="checkbox">仅本次会话复用临时密钥，最长 2 小时</label>
+        <label class="key-check" id="clear-row" hidden><input id="clear" type="checkbox">保存时清除已保存的密钥</label>
+        <p id="key-note"></p>
+      </fieldset>
+      <fieldset id="local-panel">
+        <div class="title-row"><h2 id="local-title">本机备用模型</h2><span class="tag" id="local-status"></span></div>
+        <label for="offline">本机服务</label><select id="offline"></select>
+        <div id="local-fields">
+          <label for="local-name">本机模型名称</label>
+          <input id="local-name" maxlength="180" autocomplete="off" spellcheck="false">
+          <label for="local-level">本机思考模式</label><select id="local-level"></select>
+          <div id="url-row">
+            <label for="endpoint">本机接口地址</label>
+            <input id="endpoint" type="url" maxlength="512" spellcheck="false" autocomplete="off">
+          </div>
+        </div>
+        <p id="local-note"></p>
+        <div id="route-note"></div>
+        <div id="tip"></div>
+      </fieldset>
+    </div>
+    <div class="footer">
+      <span id="feedback" role="status" aria-live="polite"></span>
+      <button id="save" class="solid" type="submit">保存并返回</button>
+    </div>
+  </form>
+</main>
+</body>
+</html>

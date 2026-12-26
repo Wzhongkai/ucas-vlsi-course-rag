@@ -1,0 +1,89 @@
+D01-02 晶圆成本 造价 面积四次方 良率 die yield defect density
+D01-03 盈亏平衡 NRE 量产
+D01-04 static discipline VIH VIL VOH VOL 高低电平兼容 输入边界
+D01-05 反相器链传递信号恢复 再生性曲线虚线 regeneration
+D01-06 抗干扰 幅度 噪声预算
+D01-08 门延时 平均延迟 传输延时 propagation delay rise fall 上升沿 下降沿
+D01-09 阶跃响应 RC充放电 t20 t80 一阶RC 0.2VDD 0.8VDD 输出电压达到时间 Vout
+D01-10 充满电容消耗能量 能量守恒 热耗散
+D02-01 耗尽层 空间电荷 正偏 反偏 breakdown
+D02-03 四端 源漏互换 体接地
+D02-04 Body effect 衬底接地 源端抬高 阈值增加 反偏
+D02-05 pinch off 长沟道 夹断点 线性区 三极管区 饱和区
+D02-06 速度饱和 velocity saturation channel length modulation 输出电阻
+D02-07 区域判断 MOS VGS VDS VDSAT 分段电流 端电压
+D02-08 等效电阻 下拉延时 tpHL 平均电阻 Req MOS 开关放电
+D02-09 栅电容分配 Cgs Cgd 饱和 电阻区 截止区
+D02-11 drain induced barrier lowering 亚阈值摆幅 subthreshold swing
+D02-12 恒场缩放 Dennard 全比例缩小 scaling 功率密度
+D03-01 N阱 P阱 剖面 NMOS PMOS 衬底接触
+D03-02 positive negative photoresist 负胶 正胶 掩膜 透光
+D03-03 CMOS fabrication 自对准 源区漏区 工艺流程顺序
+D03-05 封装 wire bonding TAB flip chip 倒装焊
+D04-01 lumped distributed interconnect 何时考虑电感
+D04-03 互连线阻率 加粗线宽 square sheet resistance
+D04-04 RC tree 树形支路 电阻电容网络 Elmore 共同路径
+D04-05 distributed RC wire delay 长线延迟与长度平方 50%
+D04-06 repeater insertion 分段 中继器 长线加缓冲
+D04-07 Z0 reflection 反射 特性阻抗
+D04-08 Miller 同向 静止 反向 相邻三根 总线 耦合电容
+D04-09 浮空悬空 信号串音 安静线 毛刺 尖峰 victim aggressor
+D05-01 CMOS inverter 输入电压 Vin 从0升到VDD 扫描 上下管分别处于什么区 工作区域变化 N管P管
+D05-02 inverter switching threshold trip point Wp/Wn
+D05-03 饱和电流相等 λ VM 静态工作点
+D05-04 dVout/dVin 小信号电压增益 VTC传输线性化
+D05-06 负载电容 CL 分项计算 栅漏 本征寄生
+D05-07 低到高 高到低 tpHL tpLH 传播延迟
+D05-08 equal rise fall 平均延时最小 最优宽长比 对称反相器
+D05-10 最佳尺寸 buffer chain 最小延时 反相器级联
+D05-11 反相器插入个数 缓冲级数 最小延时最佳扇出
+D05-12 慢输入 输入边缘上升很慢 边沿时间过长 直通电流产生额外功耗 short circuit power
+D05-13 门尺寸优化 energy delay 降压
+D06-01 PUN PDN AOI OAI 静态互补CMOS画图 输出反相
+D06-02 导通路径 高阻态 从电路图写表达式 网络连通
+D06-03 input ordering NAND 输入先后顺序到达
+D06-05 logical effort 与非门 或非门 NAND NOR
+D06-06 总路径努力 分支努力 等门努力 门尺寸倒推 旁支负载 branching effort
+D06-07 activity factor 翻转概率 alpha 相关信号
+D06-08 glitch hazard 毛刺 静态冒险 共识项
+D06-09 ratioed logic pseudo nMOS 常开负载
+D06-11 NMOS串联传1 通过多级传输管 阈值损失 弱高电平 pass transistor
+D06-12 XOR transmission gate TG MUX 多路选择器
+D06-14 dynamic charge sharing dynamic node 电荷分配
+D06-15 keeper clock feedthrough 漏电荷
+D06-16 用NMOS下拉网络实现多米诺门逻辑功能 domino 单调性 级联 求值 动态门串联
+D07-01 latch master slave 正负电平透明 触发沿
+D07-04 时钟重叠 clock overlap race through
+D07-05 C2MOS TSPCR 真单相时钟 双边沿
+D07-06 metastability sense amplifier 亚稳态
+D07-07 pipeline throughput latency 时间借用
+D07-08 Schmitt trigger 迟滞曲线 振荡器 环振
+D07-09 CDC 跨时钟域同步器 打两拍
+D07-10 setup hold violation 时序分析 正偏差 负偏差 late clock 降频
+D07-11 skew 双向反馈 最短周期 最大允许时钟偏差
+D07-12 contamination delay clock jitter 绝对抖动 周期抖动
+D08-02 ripple carry adder Manchester 行波进位链
+D08-03 carry bypass skip adder 旁路进位
+D08-04 carry select adder 根号 平方根 加法器 变长分组
+D08-05 carry lookahead parallel prefix CLA 结合律
+D08-06 modified Booth radix 4 二进制 补码 乘数 波兹 编码
+D08-07 Wallace carry save adder 压缩树 部分积华莱士
+D08-08 barrel shifter 逻辑移位 算术移位 左移 右移
+D09-01 矩阵 容量 编址 行地址 列地址 芯片扩展
+D09-03 NOR ROM NAND ROM WL BL 掩膜编程
+D09-05 SRAM 读操作 存0节点 电压上升 六管存储器 翻转 加强下拉管 read stability
+D09-06 SRAM 写操作 访问管 上拉管 写入能力 write margin
+D09-07 3T DRAM 三管 存储节点 WWL RWL 刷新
+D09-08 1T1C DRAM 电荷保存 破坏性读
+D10-02 MOSIS lambda 设计规则 孔间隔
+D10-05 layout extraction 沟道宽度长度 掩膜读图
+D10-07 DRC ERC LVS PEX 寄生提取 电气验证 版图检查
+D10-09 Euler path 欧拉回路 共用扩散区 最优栅序
+
+D04-12 总线最大延迟与最小延迟 Elmore耦合 单位对地电容 ρ 截面
+D06-23 传输门电路图 写出CMOS电路的逻辑函数 多路选择器 二选一 反相
+D06-22 从In到Out总路径努力 使路径延时最小的门努力
+D05-17 论述栅漏电容密勒效应 Cgd 反相倍增
+D05-18 驱动能力 管宽 导通电流 等效电阻 栅电容
+D02-15 电子空穴 饱和区电流能力比较
+D07-16 传输管最小尺寸限制 输入低电平 反馈反相器 锁存器写入0

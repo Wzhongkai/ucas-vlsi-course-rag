@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>超大规模集成电路 · 离线知识库</title>
+<link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/math/katex.min.css"><link rel="stylesheet" href="/design.css">
+<link rel="stylesheet" href="/qa.css">
+<script defer src="/math/katex.min.js"></script><script defer src="/viewer.js"></script><script defer src="/app.js"></script><script defer src="/practice.js"></script><script defer src="/profile.js"></script><script defer src="/qa.js"></script></head>
+<body>
+<header><div class="brand"><img alt="" src="/icon.svg" width="38" height="38"><div>超大规模集成电路<small>VLSI　/　离线知识库</small></div></div>
+<div class="topnav"><span class="state" id="state">正在载入</span><button id="toolbox">计算工具</button>
+<a class="settings-link" href="/settings.html#from-library" target="_blank" rel="noopener" aria-label="模型设置" title="模型设置（新标签页）">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M9.5 2h5l.6 2.5 1.9 1.1 2.5-.7 2.5 4.3-1.9 1.8v2l1.9 1.8-2.5 4.3-2.5-.7-1.9 1.1-.6 2.5h-5l-.6-2.5L7 18.4l-2.5.7L2 14.8 3.9 13v-2L2 9.2l2.5-4.3 2.5.7 1.9-1.1Z"/><circle cx="12" cy="12" r="3.4"/></svg><span>设置</span>
+</a></div></header>
+<main>
+<aside><div class="overline">课程目录</div><nav id="chapters"></nav>
+<div class="overline second">资料浏览</div><nav id="categories"></nav>
+<div class="endnote">按 PDF 页序编号<br><kbd>/</kbd> 聚焦输入框<br><kbd>Enter</kbd> 检索<br><kbd>Shift + Enter</kbd> 换行</div></aside>
+<section class="main">
+<div class="head"><div class="mobile"><select id="ch" aria-label="讲次"></select><select id="kind" aria-label="资料"></select></div>
+<form id="finder">
+<div class="query-box"><textarea id="query" rows="2" placeholder="输入题目，支持 Markdown 和 LaTeX。Shift + Enter 换行" aria-label="搜索知识库" autocomplete="off"></textarea>
+<div id="md-preview" hidden tabindex="0" aria-label="Markdown 题目预览"></div>
+<button type="button" id="md-toggle" title="导入 Markdown 题目或预览输入" aria-controls="md-preview">导入 MD</button>
+<input type="file" id="md-file" accept=".md,.markdown,text/markdown" hidden>
+<button type="button" id="add-image" aria-label="添加题图" title="添加题图，也可直接粘贴截图" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-4 3 2 4-5 5 6"/></svg></button>
+</div>
+<button class="solid" id="go" type="submit" disabled>检索</button>
+</form>
+<div id="attachments"></div>
+<div id="route-hint" role="status" hidden></div>
+<div class="suggest"><span>试试</span><div id="suggestions"></div><button id="extras" type="button" disabled>复算与资料预览</button><label class="blind-choice"><input id="blind" type="checkbox">屏蔽作业解析</label><select id="mode" aria-label="检索方式"><option value="hybrid">混合检索</option><option value="dense">只用向量</option><option value="keyword">只用关键词</option></select></div>
+</div>
+<div class="desk">
+<div class="list"><div class="list-title"><strong id="scope">专题推导</strong><span id="total"></span></div><div id="hits"><div id="answers"></div><div id="matches"></div><div id="recent"></div></div></div>
+<article id="reader" aria-live="polite"><div class="tip">正在读取本地数据库…</div></article>
+</div></section></main>
+<dialog id="modal"><div class="dialog-head"><strong id="dialog-title"></strong><button id="close" aria-label="关闭">×</button></div><div id="modal-content"></div></dialog>
+<div id="notice" role="status"></div>
+</body></html>
