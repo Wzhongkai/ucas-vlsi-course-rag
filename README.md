@@ -2,7 +2,7 @@
 
 这是一份面向中国科学院大学（UCAS）《超大规模集成电路》课程的个人复习项目。输入一道题，点 **检索**，就能在同一页查看解答、公式代入和相关笔记。换掉题目中的参数或改问另一个量，程序会按新条件重新计算。
 
-[快速启动](#快速启动) · [解题示例](docs/examples.md) · [接入 Codex 和 agy](CLI.md) · [运行检查](#运行检查) · [MIT 许可](LICENSE)
+[快速启动](#快速启动) · [四个数据库](database/) · [解题示例](docs/examples.md) · [接入 Codex 和 agy](CLI.md) · [运行检查](#运行检查) · [代码许可](LICENSE)
 
 ![公开笔记版的一阶 RC 题。左侧列出相关资料，右侧展示从符号公式到数值答案的步骤](docs/rc-example.jpg)
 
@@ -17,14 +17,14 @@
 | 自有 PDF 教材 | 提取文字层和扫描页，建立本地向量与关键词索引，按书名和页码定位原页 |
 | 带选项的计算题 | 先根据题干计算，再按原单位匹配选项。条件冲突或结果不唯一时提示核对 |
 
-公开笔记版包含 **143 条专题推导、62 道例题、67 条补充推理**。67 条公式可按 **252 个方向** 正算或反求。检索与计算可独立在本机运行。网页支持 Markdown、LaTeX、SVG 电路图和真值表。
+默认安装[完整知识库](database/)，包括 **10 份课件、20 道作业题的 36 个小问、三本教材的 1,815 页原文**。另有 22 类解题方法、67 条补充推导和 67 条公式，公式可按 252 个方向正算或反求。检索与计算可独立在本机运行。网页支持 Markdown、LaTeX、SVG 电路图和真值表。
 
 ## 快速启动
 
 请使用 Python 3.12。已在 Windows x64 和 Ubuntu x86_64（WSL2）分别建库并运行测试。先克隆仓库，也可以从 GitHub 下载 ZIP 并进入解压后的目录。
 
 ```sh
-git clone https://github.com/Wzhongkai/ucas-vlsi-course-rag.git
+git clone --depth 1 https://github.com/Wzhongkai/ucas-vlsi-course-rag.git
 cd ucas-vlsi-course-rag
 ```
 
@@ -46,13 +46,17 @@ python3.12 -m venv .venv
 .venv/bin/python run.py --open
 ```
 
-第一次执行 `--prepare` 时，程序下载固定版本的 [BGE 检索模型和分词器](https://huggingface.co/Xenova/bge-small-zh-v1.5/tree/75c43b069aac4d136ba6bc1122f995fedcfd2781)，共约 95 MB。校验 SHA-256 后，用 [自编笔记](notes/) 建立本地向量库。这个步骤不下载大语言模型。
+`--prepare` 会从 [database](database/) 解压并校验四个 SQLite 数据库，再下载固定版本的 [BGE 检索模型和分词器](https://huggingface.co/Xenova/bge-small-zh-v1.5/tree/75c43b069aac4d136ba6bc1122f995fedcfd2781)，共约 95 MB。课件和教材已经向量化，无需重新执行 OCR。这个步骤不下载大语言模型。已有旧笔记版时，请先停服，更新代码后重新执行 `--prepare`。
+
+只需要数据库时，使用 Python 3.12 运行 `python run.py --restore-only`，无需联网或安装第三方依赖。若只需要 143 条专题推导和 62 道自编例题，可以在独立目录运行 `python run.py --prepare --notes-only`。
 
 以后只需执行最后一条启动命令。打开 [http://127.0.0.1:18727](http://127.0.0.1:18727/)，服务运行时请保留终端窗口。如需指定其他端口，可在命令末尾加 `--port 18737`。
 
 以下示例中的 `python` 指安装好依赖的虚拟环境解释器。
 
 ## 试一道题
+
+可搜索“作业第 10 题”查看分步答案，也可试试“Rabaey 噪声容限”“Wolf 流水线”“Wakerly 卡诺图”。点击解题依据可以核对资料原页。
 
 > 一阶 RC 充电，R = 2 kΩ，C = 5 fF。从 20% 上升至 80% 需要多长时间？
 
@@ -77,7 +81,7 @@ CLI 默认关闭。选择在线服务后，相应题目和检索摘录会交给�
 
 ## 使用自己的资料
 
-公开仓库不含课程原始 PDF、作业原卷、教师答案、私有数据库、账号凭据和模型权重。公开笔记版请直接输入题干。下面两种方式都可以离线完成准备，任选其一即可。
+仓库中已经包含课程数据库。用户密钥、登录信息、个人导入清单、OCR 缓存与模型权重均不随库提供。下列两种方式可离线完成准备。
 
 | 已有文件 | 操作 |
 | --- | --- |
@@ -88,7 +92,7 @@ CLI 默认关闭。选择在线服务后，相应题目和检索摘录会交给�
 
 ### 导入本机 PDF
 
-把有权使用的 PDF 放到本机的 imports 文件夹，完成上述建库后运行以下命令。Windows 下也可以把该文件夹拖到“导入教材.cmd”上。
+首次准备后已有三本教材，无需重复导入。需要建立自己的书单时，请在独立目录先使用 `--prepare --notes-only`，再把有权使用的 PDF 放到 imports 文件夹并运行以下命令。Windows 下也可以把该文件夹拖到“导入教材.cmd”上。
 
 ~~~sh
 python import_textbooks.py "imports"
@@ -96,7 +100,7 @@ python import_textbooks.py "imports"
 
 重新启动服务后，在左侧选“参考教材”或指定书名。可用中文查找英文技术术语，也能输入 PDF 页码或书页定位。解题依据可直接打开对应原页。阅读区跟随正文自动增高，长文最高占当前窗口高度的 96%。小屏幕会把资料列表移到正文上方。
 
-完整的 PDF、文字与索引保存在本机。选择在线作答时，检索摘录可能发给所选服务。教材、清单、数据库和缓存请勿提交到仓库。[教材说明](TEXTBOOKS.md) 包含离线 OCR、重建方式与别名配置。
+自行导入的 PDF、文字与索引保存在本机。选择在线作答时，检索摘录可能发给所选服务。请勿提交个人导入清单、数据库和缓存。[教材说明](TEXTBOOKS.md) 包含离线 OCR、重建方式与别名配置。
 
 ## 电路图转文字
 
@@ -135,6 +139,7 @@ python tests/test_cli_bridge.py
 python tests/test_cli_routes.py
 python tests/test_ocr.py
 python tests/test_textbooks.py
+python tests/test_bundled_data.py
 python tests/review_suite.py --recursive --report data/review_results.json
 ```
 
@@ -155,6 +160,7 @@ node tests/test_circuit.js
 | 位置 | 内容 |
 | --- | --- |
 | [run.py](run.py) | 环境准备、模型校验、索引构建与服务启动 |
+| [database](database/) | 四个数据库的压缩文件、教材分卷和 SHA-256 清单 |
 | [notes](notes/) | 自编知识卡、术语和解题方法 |
 | [pipeline.py](src/pipeline.py) | 题面整理、混合检索、计算与答案编排 |
 | [import_textbooks.py](import_textbooks.py) 和 [textbooks.py](src/textbooks.py) | 逐页提取、断点续传、本地向量库和按页引用 |
@@ -165,4 +171,4 @@ node tests/test_circuit.js
 
 ## 许可与说明
 
-本项目采用 [MIT 许可](LICENSE)，是个人学习项目。课程资料及第三方模型的使用范围由各自权利方的授权决定。网页使用的 KaTeX 许可见 [web/math/LICENSE](web/math/LICENSE)，markdown-it 的许可保留在 [web/viewer.js](web/viewer.js) 中。
+本项目的自编代码采用 [MIT 许可](LICENSE)。课件、作业原卷、教师答案、教材和第三方模型未纳入此代码许可，使用这些材料请遵守各自的授权范围。网页使用的 KaTeX 许可见 [web/math/LICENSE](web/math/LICENSE)，markdown-it 的许可保留在 [web/viewer.js](web/viewer.js) 中。

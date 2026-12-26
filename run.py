@@ -1,4 +1,4 @@
-"""公开笔记版的启动器。只有显式 --prepare 会联网下载固定版本的检索模型。"""
+"""课程知识库启动器。只有显式 --prepare 会联网下载固定版本的检索模型。"""
 from contextlib import closing
 import argparse
 import hashlib
@@ -93,6 +93,18 @@ def replace_indexes(files):
         raise
 
 
+def restore_bundled():
+    from bundled_data import stage
+    data = ROOT / 'data'
+    with tempfile.TemporaryDirectory(dir=data) as staging:
+        files, kept_books = stage(ROOT / 'database', data, Path(staging), metadata)
+        replace_indexes(files)
+    if kept_books:
+        print('课程库已就绪。保留本机已有教材库。')
+    else:
+        print('完整课程库已就绪，含课件、作业、解题方法和三本教材。本次还原', len(files), '个数据库。')
+
+
 def import_local(source):
     if (source / 'VLSI知识库' / 'data').is_dir():
         source = source / 'VLSI知识库'
@@ -144,27 +156,41 @@ def build_notes():
 def main():
     p = argparse.ArgumentParser(description='VLSI 课程知识库与 CLI 接口')
     init = p.add_mutually_exclusive_group()
-    init.add_argument('--prepare', action='store_true', help='下载及校验检索模型，用自编笔记建立本地索引')
-    init.add_argument('--encoder-from', type=Path, help='从本机 model 文件夹复制检索模型并建立笔记索引')
+    init.add_argument('--prepare', action='store_true', help='还原完整知识库，下载并校验检索模型')
+    init.add_argument('--encoder-from', type=Path, help='从本机 model 文件夹复制检索模型并离线准备知识库')
+    init.add_argument('--restore-only', action='store_true', help='仅还原四个 SQLite 数据库，无需联网或安装依赖')
     init.add_argument('--import-local', type=Path, help='从已解压的私有 VLSI知识库 导入数据库与检索模型')
+    p.add_argument('--notes-only', action='store_true', help='与 --prepare 或 --encoder-from 一起使用，只建立自编笔记库')
     p.add_argument('--port', type=int, default=18727)
     p.add_argument('--open', action='store_true', help='启动后打开浏览器')
     args = p.parse_args()
     if not 1 <= args.port <= 65535:
         p.error('端口应在 1 至 65535 之间。')
+    if args.notes_only and not (args.prepare or args.encoder_from):
+        p.error('--notes-only 需要搭配 --prepare 或 --encoder-from。')
     data = ROOT / 'data'
     data.mkdir(exist_ok=True)
+    if args.restore_only:
+        restore_bundled()
+        return
     if args.import_local:
         import_local(args.import_local)
         return
     if args.prepare or args.encoder_from:
-        if (data / 'solutions.sqlite3').is_file():
-            p.error('本目录已有私人课程库，直接运行 python run.py 即可。')
+        if not args.notes_only:
+            restore_bundled()
+        elif (data / 'solutions.sqlite3').is_file():
+            p.error('本目录已有完整课程库，请在独立目录准备笔记版。')
         install_encoder(args.encoder_from)
-        build_notes()
+        if args.notes_only:
+            build_notes()
+        else:
+            print('检索模型已校验，可运行 python run.py --open。')
         return
     if not all((data / name).is_file() for name in ('vlsi.sqlite3','course_rag.sqlite3')):
         p.error('首次使用请先运行 python run.py --prepare 或指定 --import-local。')
+    if not all((ROOT / 'model' / name).is_file() for name in ENCODER):
+        p.error('已找到数据库。请运行 python run.py --prepare 或用 --encoder-from 指定本机检索模型。')
     import server
     sys.argv = ['server.py', '--port', str(args.port)] + (['--open'] if args.open else [])
     server.main()

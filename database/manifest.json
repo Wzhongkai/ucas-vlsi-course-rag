@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "files": {
+    "vlsi.sqlite3": {
+      "size": 21221376,
+      "sha256": "6eaaa7f6680514c4df2a2c263b021912feae07affb7d6595a706e4ff5d19d15f",
+      "parts": [
+        {
+          "name": "vlsi.sqlite3.gz",
+          "size": 15222270,
+          "sha256": "d9f53578785510ac73c4f6e217ac95596720cc8d2f8e6cb4be232ae0ff4be86d"
+        }
+      ]
+    },
+    "course_rag.sqlite3": {
+      "size": 4096000,
+      "sha256": "66b1c8f4ae346a7ac1b28b72d44960021046ed7a225ee371c8a86b4848558a74",
+      "parts": [
+        {
+          "name": "course_rag.sqlite3.gz",
+          "size": 2141257,
+          "sha256": "1a496a570f6585c15cf86b2a12a10530888714a14bcd721c1cbda517506bba04"
+        }
+      ]
+    },
+    "solutions.sqlite3": {
+      "size": 2846720,
+      "sha256": "3ef1b7d1d28d17e20d762ef0163a27dab2f9ae4f6b0f4b6c4ef64364a944588b",
+      "parts": [
+        {
+          "name": "solutions.sqlite3.gz",
+          "size": 2106705,
+          "sha256": "007695f4a30a52e6935520a53fdd5b80b420cea2c39146170a70e5cb862e20f8"
+        }
+      ]
+    },
+    "textbooks.sqlite3": {
+      "size": 310759424,
+      "sha256": "f5a413d0cd4b9f9279161716500b243b6d609f428ef75170dc743a355922d748",
+      "parts": [
+        {
+          "name": "textbooks.sqlite3.part001.gz",
+          "size": 28934199,
+          "sha256": "2266c2e20ba5e4f742f6cf02751e08439ff5f3875c0519c0dff1b2cc07e18ee4"
+        },
+        {
+          "name": "textbooks.sqlite3.part002.gz",
+          "size": 29031503,
+          "sha256": "992f8ecd3858d02d07c1cd6940b52b9326c102611e01ef71aa95b82a8160725a"
+        },
+        {
+          "name": "textbooks.sqlite3.part003.gz",
+          "size": 29224015,
+          "sha256": "f85cb964ad673dd84180f7cda29e993dcf668bb24af3eb04c489fa926baf27d4"
+        },
+        {
+          "name": "textbooks.sqlite3.part004.gz",
+          "size": 27352312,
+          "sha256": "11bebcaded7d071dda932fad85daa415cb26aaac080a98bac5da52d0511c53b6"
+        },
+        {
+          "name": "textbooks.sqlite3.part005.gz",
+          "size": 27578834,
+          "sha256": "1a4851ea0b41e2a6baa2158787425a51073a5925efd43b4d2b7f847ced359fe2"
+        },
+        {
+          "name": "textbooks.sqlite3.part006.gz",
+          "size": 27903250,
+          "sha256": "c32b52a0343cb43e5c96be0844ff201866f81017fff5d67c9bbf91ca3a4b7f6d"
+        },
+        {
+          "name": "textbooks.sqlite3.part007.gz",
+          "size": 28432787,
+          "sha256": "c6344d5e9fefe123e2a44fcf0bc65e3f71dfb43a464bf5354dae37fe3a7e8d18"
+        },
+        {
+          "name": "textbooks.sqlite3.part008.gz",
+          "size": 31278377,
+          "sha256": "d085d0da219a9bbfef669e9f7bddef9d74bfa525444085337ad8f906e4be89f9"
+        },
+        {
+          "name": "textbooks.sqlite3.part009.gz",
+          "size": 24527862,
+          "sha256": "da556c4d45216cc751f423283012b42841cc0cc9779c2264b7ae4836ab513cf2"
+        },
+        {
+          "name": "textbooks.sqlite3.part010.gz",
+          "size": 5062099,
+          "sha256": "4c7523c2cf1cf30de0da05250183b5a2287ca9a343af3e558aee079f861f1615"
+        }
+      ]
+    }
+  }
+}
