@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sqlite3
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -48,6 +49,18 @@ def network(invert=False):
 
 
 class FigureTests(unittest.TestCase):
+    def test_dark_layout_requires_detail_and_correct_index(self):
+        from document_tone import build, find
+        gray = np.full((168, 204), 70, dtype=np.uint8)
+        for j in range(6):
+            cv2.rectangle(gray, (20+j*13, 13+j*10), (180-j*9, 150-j*9), 137, 2)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'features.npz'
+            self.assertEqual(build(path,[({'id':'chip'},gray)],'edition-a'),1)
+            self.assertEqual(find(gray,path,'edition-a')[0][0],'chip')
+            self.assertFalse(find(gray,path,'edition-b'))
+            self.assertFalse(find(np.full_like(gray,80),path,'edition-a'))
+
     def test_new_gate_network(self):
         with patch('figure_evidence._safe_atlas', return_value=None):
             for inv in (True, False):

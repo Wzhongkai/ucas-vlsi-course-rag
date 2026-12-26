@@ -16,6 +16,8 @@ def _reference(hit):
     ref.update(bounds=hit['bounds'], agreement=hit['score'])
     if hit['changed']:
         ref['different'] = True
+    if hit.get('texture'):
+        ref['texture'] = True
     if hit.get('also'):
         ref['also'] = [dict(id=c['id'], page=c['page'], chapter=c['chapter'], number=c.get('number',''),
                             heading=c['heading']) for c in hit['also'][:5]
@@ -65,6 +67,17 @@ def _illustration(doc, hit, gray, lines):
     caption = row.get('caption','')
     lines_in = [s for s in lines if inside(s['box'],hit['bounds'])]
     facts = []
+    if hit.get('texture'):
+        # 深色显微图、掩膜和芯片版图的明暗边缘不能当成电路连线或波形。
+        doc['kind'] = 'layout' if row.get('kind')=='layout' else 'illustration'
+        doc['verified'] = False
+        labels = '、'.join(s['text'] for s in features['labels'][:16])
+        doc['text'] = '按灰度纹理定位到教材插图，图内接线尚未确认。'
+        if row.get('topic'):
+            doc['text'] += '\n原图主题（据图注）'+row['topic']+'。'
+        if labels:
+            doc['text'] += '\n可见标注（OCR）'+labels
+        return doc
     if row.get('topic'):
         facts.append('关联主题（据原书图注）'+row['topic']+'。')
     elif caption and not re.search(r'[\d=]', caption):
@@ -189,8 +202,11 @@ def _read_atlas(q, *, books=True):
         hits = []
         for hit in atlas.search(scan, strict=False, local=local):
             if current(hit['card']):
-                if hit.get('also'):
-                    hit['also'] = [c for c in hit['also'] if current(c)]
+                copies = atlas.copies.get(hit['card']['id'], [])
+                if hit.get('also') or len(copies)>1:
+                    alternatives = [*hit.get('also',[]),*copies]
+                    hit['also'] = list({c['id']:c for c in alternatives if current(c)
+                                       and c['id']!=hit['card']['id']}.values())
                 hits.append(hit)
         return hits
 
@@ -198,6 +214,13 @@ def _read_atlas(q, *, books=True):
         located = illustrations(False)
         if covered(located, scan) and located:
             return located, scan.ink
+        if not results and not any(not t['changed'] for t in located):
+            try:
+                textured = atlas.texture(q.gray)
+            except (OSError,ValueError,EOFError,KeyError,zipfile.BadZipFile):
+                textured = None
+            if textured and shelf.get(textured['card']['chapter'])==textured['card']['digest']:
+                return [textured],scan.ink
     if hw:
         results = hw.search(q)
     if atlas and not covered(results, q):
@@ -249,7 +272,8 @@ def read(gray, lines, topology=None):
     hits, mask = _read_atlas(q) if q.rects else ([],q.ink)
     # 对只编了目录的插图，局部差异仍可用于定位。只读截图实测内容，不接收旧图的电路和参数。
     valid = [hit for hit in hits if not hit['changed'] or (
-        hit['card']['source']=='book' and not hit['card'].get('reviewed') and hit['score']>=.92)]
+        hit['card']['source']=='book' and not hit['card'].get('reviewed') and
+        (hit['score']>=.92 or hit.get('texture')))]
     if valid:
         docs = []
         for hit in valid:
@@ -260,7 +284,8 @@ def read(gray, lines, topology=None):
                 doc = _illustration(doc, hit, gray, lines)
                 if hit['changed']:
                     doc['different'] = True
-                    doc.setdefault('review', []).append('局部笔画存在差异，教材仅供定位，标注按当前图读取。')
+                    doc.setdefault('review', []).append('深色图按灰度纹理定位，未据此判断内部连线。'
+                        if hit.get('texture') else '局部笔画存在差异，教材仅供定位，标注按当前图读取。')
             docs.append(doc)
         result = _join(docs)
         if len(valid) < len(hits):

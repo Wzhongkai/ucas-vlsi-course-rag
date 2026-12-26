@@ -12,7 +12,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT/'src'))
-from figure_index import INDEX, save_index
+from figure_index import Atlas, INDEX, save_index
 
 
 def read_db(file):
@@ -79,15 +79,23 @@ def main():
     parser.add_argument('--cards', type=Path, default=ROOT/'notes'/'circuit_figures.json')
     parser.add_argument('--books', action='store_true', help='一并重建三本教材的插图索引')
     parser.add_argument('--books-only', action='store_true', help='只重建教材插图索引')
+    parser.add_argument('--textures-only', action='store_true', help='仅更新深色版图的灰度特征')
     parser.add_argument('--catalog', type=Path, default=ROOT/'notes'/'book_figures.jsonl')
     args = parser.parse_args()
     cv2.setNumThreads(2)
-    if not args.books_only:
+    if not (args.books_only or args.textures_only):
         rows = exercises(args.data/'solutions.sqlite3', args.cards)
         print('作业图与分图', save_index(args.out/'exercises.npz', rows, detailed=True))
     if args.books or args.books_only:
         rows = illustrations(args.data/'textbooks.sqlite3', args.catalog)
         print('教材图与分图', save_index(args.out/'textbooks.npz',rows,scan=True))
+    if args.books or args.books_only or args.textures_only:
+        from document_tone import build
+        atlas = Atlas(args.out/'textbooks.npz')
+        ids = {c['id'] for i,c in enumerate(atlas.cards)
+               if not c.get('reviewed') and atlas.bitmap(i).mean()>=.30}
+        regions = illustrations(args.data/'textbooks.sqlite3',args.catalog,ids=ids)
+        print('深色图形特征',build(args.out/'textbooks.tones.npz',regions,atlas.key))
 
 
 if __name__ == '__main__':

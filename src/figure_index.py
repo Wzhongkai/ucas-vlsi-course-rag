@@ -4,6 +4,7 @@
 坐标均为左闭右开。对不上图或与原图局部不一致时不提供原图的接线和数值。
 """
 from functools import lru_cache
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -335,7 +336,9 @@ def _gray_change(reference, gray, m, scale, outlines=None):
 
 def verify(src, ref, mat, strict, gray=None, tone=None):
     scale = math.hypot(*mat[:, 0])
-    if not .105 <= scale <= 9 or abs(mat[1, 0]) > scale*.105 or mat[0, 0] < 0:
+    location_only = not strict and tone is None
+    min_scale = .085 if location_only else .105
+    if not min_scale <= scale <= 9 or abs(mat[1, 0]) > scale*.105 or mat[0, 0] < 0:
         return None
     h, w = ref.shape
     box = mapped_box(w, h, mat, src.shape[1], src.shape[0])
@@ -349,9 +352,21 @@ def verify(src, ref, mat, strict, gray=None, tone=None):
     coverage, missing = _agreement(ref, patch, tol)
     precision, extra = _agreement(patch, ref, tol)
     score = 2*coverage*precision/(coverage+precision+1e-9)
+    # 浅灰填充在缩放后可能被二值化滤掉。只对无结构标注的教材图回看原灰度。
+    # 要求截图实测笔画已有充分对应，再核对缺笔处的颜色。补证结果只供原页定位。
+    weak = scale < .105
+    if (location_only and gray is not None and .68 <= coverage < .94 and
+            precision > .935 and score < .92):
+        aligned = cv2.warpAffine(gray, mat, (w, h), flags=cv2.INTER_LINEAR|cv2.WARP_INVERSE_MAP,
+                                 borderMode=cv2.BORDER_CONSTANT, borderValue=255)
+        faint = cv2.erode(aligned, np.ones((5,5), np.uint8))
+        support = np.count_nonzero((missing>0) & (faint<194))
+        coverage += support/max(1, int(ref.sum()))
+        score = 2*coverage*precision/(coverage+precision+1e-9)
+        weak = True
     if min(coverage, precision) < .78 or score < .85:
         return None
-    changed = (score < (.961 if strict else .932) or
+    changed = (weak or score < (.961 if strict else .932) or
                (_gray_change(tone, gray, mat, scale, None if strict else (ref,patch)) if tone is not None
                 else _change(missing | extra, scale, strict)))
     return dict(bounds=list(mapped_box(w, h, mat, src.shape[1], src.shape[0])),
@@ -383,7 +398,10 @@ class Atlas:
         with np.load(self.path, allow_pickle=False) as z:
             if int(z['version']) != VERSION:
                 raise ValueError('插图索引版本不匹配')
-            self.cards = json.loads(z['cards'].tobytes())
+            raw = z['cards'].tobytes()
+            self.key = hashlib.sha256(raw).hexdigest()
+            self.cards = json.loads(raw)
+            self.by_id = {card['id']: card for card in self.cards}
             self.shapes = z['shape'].astype(np.float32)
             self.shapes /= np.maximum(np.linalg.norm(self.shapes, axis=1, keepdims=True), 1e-6)
             self.aspects = np.float32([r['size'][0]/r['size'][1] for r in self.cards])
@@ -392,10 +410,45 @@ class Atlas:
             self.ends, self.tones = (z['ends'], z['tones']) if 'ends' in z else (None, None)
         self._matcher, self._training = None, None
         self.lock = threading.RLock()
+        # 同一幅图可能有两个只差留白的框。逐位相同、图号和页码相同才视为同图。
+        self.copies = {}
+        identical = {}
+        for i,c in enumerate(self.cards):
+            if c.get('source')!='book' or c.get('reviewed'):
+                continue
+            code = hashlib.sha256(self.bits[self.offsets[i]:self.offsets[i+1]]).digest()
+            identity = (c['chapter'], c['page'], c.get('number'), tuple(c['size']), code)
+            self.copies[c['id']] = identical.setdefault(identity, [])
+            self.copies[c['id']].append(c)
 
     def bitmap(self, i):
         w, h = self.cards[i]['size']
         return np.unpackbits(self.bits[self.offsets[i]:self.offsets[i+1]], count=w*h).reshape(h, w)
+
+    def texture(self, gray):
+        """只返回出处候选，绝不从灰度纹理推断连接。"""
+        from document_tone import find
+        path = self.path.with_suffix('.tones.npz')
+        if not path.is_file():
+            return
+        hits = find(gray, path, self.key)
+        if not hits or hits[0][1]<.89:
+            return
+        k,score,bounds = hits[0]
+        card = self.by_id[k]
+        if card.get('reviewed'):
+            return
+        alt = []
+        for key,value,box in hits[1:]:
+            if score-value>.054:
+                break
+            other = self.by_id[key]
+            if (box!=bounds or not card.get('number') or not all(card.get(t)==other.get(t)
+                    for t in ('chapter','page','number'))):
+                return
+            if value>=.94 and not other.get('reviewed'):
+                alt.append(other)
+        return dict(card=card,score=score,bounds=bounds,changed=True,texture=True,also=alt)
 
     def _pose(self, q):
         xy, raw = q.points()
@@ -433,6 +486,17 @@ class Atlas:
         rel = q.aspects[:, None]/self.aspects[None, :]
         sims[(rel > 1.105) | (rel < .905)] = 0
         result = []
+
+        def needs_context(hits):
+            # 只认到一个子图时，检查四周是否还有被二值化滤去的浅灰图形。
+            if (not hits or strict or area(q.rects[0]) > .55*q.gray.size or
+                    not all(t['card'].get('panel') and not t['card'].get('reviewed') for t in hits)):
+                return False
+            x,y,r,b = q.rects[0]
+            surrounding = (q.gray < 240).astype(np.uint8)
+            surrounding[max(0,y-5):b+5,max(0,x-5):r+5] = 0
+            return cv2.countNonZero(surrounding) > .001*q.gray.size
+
         # 同一分辨率的原始裁图无需用插值逼近。逐像素相同才跳过配准，
         # 以免原来就很细的笔画被再次采样后消失，误报局部改动。
         if not strict and len(self.cards):
@@ -442,7 +506,7 @@ class Atlas:
                 for i in candidates:
                     if np.array_equal(ink,self.bitmap(i)):
                         result.append(dict(card=self.cards[i],bounds=list(q.rects[0]),score=1.,changed=False))
-                if result:
+                if result and not needs_context(result):
                     return disjoint(result)
         def check(i, m):
             tone = None if self.tones is None or self.ends[i]==self.ends[i+1] else cv2.imdecode(
@@ -452,7 +516,7 @@ class Atlas:
                 result.append(dict(r, card=self.cards[i]))
         for v in np.argsort(-sims.ravel())[:9]:
             j, i = map(int, divmod(v, len(self.cards)))
-            if sims[j, i] < .77:
+            if sims[j, i] < (.77 if strict else .71):
                 break
             check(i, transform(self.cards[i], q.rects[j]))
             # 扫描纸背的零星透印可能改变最外层墨迹范围。根据不受影响的一边
@@ -468,7 +532,8 @@ class Atlas:
                 for box in boxes:
                     check(i,transform(self.cards[i],box))
                     if result:break
-        if local and not any(not x['changed'] and area(x['bounds']) > .79*area(q.rects[0]) for x in result):
+        if needs_context(result) or (local and not any(
+                not x['changed'] and area(x['bounds']) > .79*area(q.rects[0]) for x in result)):
             for i, m in self._pose(q):
                 check(i, m)
         return disjoint(result)
@@ -479,6 +544,9 @@ def disjoint(proposals):
     # 完整图与其子图同时命中时优先保留完整范围；轻微差异也须留给后续验证，不能被小块覆盖。
     def priority(hit):
         penalty = .016 if hit['changed'] else 0.
+        # 与母图有局部差异时，优先保留确实吻合的子图，不借母图推断被裁掉的部分。
+        if hit['changed'] and hit['card']['source']=='book' and not hit['card'].get('reviewed'):
+            penalty = .05
         return hit['score'] + .071*math.log(area(hit['bounds'])) - penalty
     for item in sorted(proposals, key=priority, reverse=True):
         r = item['bounds']
