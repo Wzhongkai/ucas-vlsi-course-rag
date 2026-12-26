@@ -18,7 +18,7 @@ function makeMenus(){
  $('kind').value=kind;$('ch').value=chapter
 }
 function setQuery(q){
- $('query').value=q;$('query').dispatchEvent(new Event('input'))
+ $('query').value=q;$('query').dispatchEvent(new CustomEvent('input',{detail:{replaceQuestion:true}}))
 }
 function filter(c,k){chapter=c;kind=k;setQuery('');makeMenus();search()}
 $('ch').onchange=()=>filter(+$('ch').value,kind);$('kind').onchange=()=>filter(chapter,$('kind').value)

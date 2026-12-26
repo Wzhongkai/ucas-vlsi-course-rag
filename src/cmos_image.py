@@ -26,25 +26,37 @@ def letters():
         for k,font in enumerate(('tiro','helv','tibo')):
             for i,c in enumerate(string.ascii_uppercase):
                 pg.insert_text((i*36+1,k*32+25),c,fontname=font,fontsize=28)
-        pix=pg.get_pixmap(colorspace=pdf.csGRAY)
-        data=np.frombuffer(pix.samples,np.uint8).reshape(96,26*36)
-        for k in range(3):
-            for i,c in enumerate(string.ascii_uppercase):
-                shape=glyph(data[k*32:k*32+32,i*36:i*36+36]<150)
-                if shape:atlas.append((c,*shape))
-    return atlas
+        for size in (14,16,18,20,22,25,28,36):
+            scale=size/28
+            pix=pg.get_pixmap(colorspace=pdf.csGRAY,matrix=pdf.Matrix(scale,scale))
+            data=np.frombuffer(pix.samples,np.uint8).reshape(pix.height,pix.width)
+            for k in range(3):
+                for i,c in enumerate(string.ascii_uppercase):
+                    patch=data[round(k*32*scale):round((k+1)*32*scale),round(i*36*scale):round((i+1)*36*scale)]
+                    for level in (122,156,190):
+                        shape=glyph(patch<level)
+                        if shape:atlas.append((c,*shape))
+    names,masks,ratios=zip(*atlas)
+    masks=np.stack(masks)
+    return np.array([ord(c)-65 for c in names]),masks,np.array(ratios),extent(masks)
+
+def extent(masks):
+    # 小字号的衬线、横笔常只有一个像素，按分区投影另行比较笔画的延伸范围。
+    tiles=masks.reshape((-1,6,4,6,4))
+    return tiles.any(axis=(2,4))
 
 def read_char(mask):
     shape=glyph(mask)
     if shape is None:return
     a,ratio=shape
-    scores={}
-    for c,b,r in letters():
-        error=np.mean(a!=b)+.24*abs(ratio-r)
-        scores[c]=min(scores.get(c,1.),float(error))
-    ranks=sorted(scores,key=scores.get)
-    if scores[ranks[0]]<.26 and scores[ranks[1]]-scores[ranks[0]]>.025:
-        return ranks[0]
+    names,masks,ratios,outlines=letters()
+    costs=(.8*np.mean(masks!=a,axis=(1,2))+.20*np.abs(ratios-ratio)
+           +.30*np.mean(outlines!=extent(a),axis=(1,2)))
+    scores=np.ones(26)
+    np.minimum.at(scores,names,costs)
+    first,second=np.argsort(scores)[:2]
+    if scores[first]<.24 and scores[second]-scores[first]>.025:
+        return string.ascii_uppercase[first]
 
 def strokes(ink):
     # 每组平行线只取一条中心线，避免扫描线宽影响栅极计数。
@@ -105,6 +117,10 @@ def detect(ink,text):
     if abs(x-u)>.18*s or abs(t-s)>.13*s or c-b<s:return
     top=(y+b)/2
     bottom=(c+f)/2
+    # 另一组远离选择器的晶体管很可能属于同页另一道题，不能把整页当成单个选择器。
+    unrelated=[(a,h) for a,h,d,side in gates(cols)
+               if .45*s<d<1.7*s and (h<top-4*s or h>bottom+3*s)]
+    if len(unrelated)>=2:return
     if not any(x+.4*s<k<x+2*s and abs(l-top)+abs(r-bottom)<.16*s for k,l,r in cols):return
     # 确认上下靠外的两个控制端及中间的公共控制线。
     middle=[h for h,l,r in rows if abs(r-z)<.08*s and b+.26*s<h<c-.26*s and r-l>.58*s]
@@ -154,19 +170,36 @@ def read_mux(image):
         if pix.alpha:pix=pdf.Pixmap(pix,0)
         gray=pdf.Pixmap(pdf.csGRAY,pix)
         values=np.frombuffer(gray.samples,np.uint8).reshape(gray.height,gray.width)
-        return detect(values<211,values<150)
+        return read_gray(values)
     except (ValueError,RuntimeError,IndexError,TypeError,pdf.mupdf.FzErrorBase):
         return
 
+def read_gray(gray):
+    # PDF 渲染的细连线有时是浅灰色，截图的字母则通常更深。
+    # 每次仍须通过完整的连线、极性和输入标签检查。
+    for wire, char in ((211,150),(240,150),(236,185),(206,177)):
+        try:
+            if found:=detect(gray<wire,gray<char):
+                alt=detect(gray<wire,gray<(183 if char<=160 else 144))
+                if alt and alt!=found:return None
+                return found
+        except (IndexError, ValueError, StopIteration):
+            continue
+
 def guidance(params):
     # 只陈述识别出的结构，串并联和两个选择值均从图中导出。
-    series='&' in params['upper']
-    n,p,gate=('串联','并联','与非') if series else ('并联','串联','或非')
+    if 'pdn' in params:
+        return ('按识别或订正的连接，上拉导通条件为 '+params['pun']+'，下拉导通条件为 '+params['pdn']+
+                '。请核对互补关系，输出等于下拉导通条件取反。用 LaTeX 独立列出 Out 等式。')
+    label=''
+    if re.fullmatch(r'[A-Z]([&+])[A-Z]',params['upper']) and re.fullmatch('[A-Z]',params['lower']):
+        n,p,gate=('串联','并联','与非') if '&' in params['upper'] else ('并联','串联','或非')
+        label=f'上路是{gate}门，下拉 NMOS {n}、上拉 PMOS {p}，下路是反相器。'
     control=params['en0'].lstrip('!')
     on=int(params['en0']==control)
     return (
-        f'本图自动识别到的接线请与原图核实。上路是{gate}门，下拉 NMOS {n}、上拉 PMOS {p}，'
-        f'下路是反相器。{control}={on} 只通上路，{control}={1-on} 只通下路。'
+        f'按当前接线，上路输出 !({params["upper"]})，下路输出 !({params["lower"]})。{label}'
+        f'{control}={on} 只通上路，{control}={1-on} 只通下路。'
         '复算式中 ! 表示逻辑取反，& 表示与，+ 表示或。'
         '如果问输出逻辑，请先用独立公式写出完整的 Out 等式，用 LaTeX 上横线表示取反。'
         '再给出上下两路静态门的输出和两个选通状态。每个静态门各自都有上拉和下拉网络，勿将两路称为上拉和下拉。避免重复写总式或真值表。')
@@ -189,7 +222,7 @@ def verify_output(params,answer):
     if expr.endswith(')') and expr.count(')')==expr.count('(')+1:expr=expr[:-1]
     expr=re.sub(r'(?<=[A-Z01)])(?=[A-Z01!(])','&',expr)
     if not re.fullmatch(r'[A-Z!&+01()]{1,180}',expr):return
-    expected='({en0})&!({upper})+({en1})&!({lower})'.format(**params)
+    expected='!('+params['pdn']+')' if 'pdn' in params else '({en0})&!({upper})+({en1})&!({lower})'.format(**params)
     try:result=truth(expected,expr)
     except (ValueError,RecursionError,ArithmeticError):return
     rows=result.splitlines()[2:]

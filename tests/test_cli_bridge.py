@@ -84,6 +84,53 @@ print(json.dumps({'event':'result','result':{'status':'SUCCESS','response':'OK'}
         with self.assertRaises(cli.Unavailable):
             cli._turn(cli.options('agy'),'text','unreadable')
 
+    def test_agy_acp_image_and_text_only(self):
+        image='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+        script="""
+import json,sys,pathlib
+assert 'acp' in sys.argv and '--sandbox' in sys.argv
+def send(**args):
+    print(json.dumps(dict(jsonrpc='2.0',**args)),flush=True)
+def receive():
+    return json.loads(sys.stdin.buffer.readline())
+def update(kind,text):
+    send(method='session/update',params=dict(sessionId='session',update=dict(sessionUpdate=kind,content=dict(type='text',text=text))))
+for name in ['initialize','session/new','session/set_mode','session/set_config_option','session/prompt']:
+    msg=receive()
+    assert msg['method']==name
+    data=msg['params']
+    if name=='initialize':
+        assert not data['clientCapabilities']
+        result=dict(agentCapabilities=dict(promptCapabilities=dict(image=True)))
+    if name=='session/new':
+        assert not data['mcpServers'] and not list(pathlib.Path.cwd().iterdir())
+        result=dict(sessionId='session',modes={'availableModes':[{'id':'plan'}]},
+            configOptions=[dict(id='thought_level',options=[dict(value='high')])])
+    if name=='session/set_mode':
+        assert data['modeId']=='plan'
+        result={}
+    if name=='session/set_config_option':
+        assert data['configId']=='thought_level' and data['value']=='high'
+        result={}
+    if name=='session/prompt':
+        assert data['prompt']==[dict(type='image',data=sys.argv[1],mimeType='image/png'),dict(type='text',text='当前题干')]
+        send(id=99,method='session/request_permission',params={})
+        assert receive()['result']['outcome']['outcome']=='cancelled'
+        update('agent_thought_chunk','不应显示')
+        update('agent_message_chunk','图文')
+        update('agent_message_chunk','解答')
+        result=dict(stopReason=sys.argv[2])
+    send(id=msg['id'],result=result)
+"""
+        for stop in ('end_turn','max_tokens'):
+            with self.subTest(stop=stop),patch.object(cli,'executable',return_value=[sys.executable,'-c',script,image,stop]):
+                opt=cli.options('agy',thinking='high')
+                if stop=='end_turn':
+                    self.assertEqual(cli._turn(opt,'当前题干',image,timeout=8),'图文解答')
+                else:
+                    with self.assertRaises(cli.Unavailable):
+                        cli._turn(opt,'当前题干',image,timeout=8)
+
     def test_incomplete_or_failed_cli_never_shows_log(self):
         msg = 'private-diagnostic'
         for args in [('codex', 1, '', msg, 'partial'),

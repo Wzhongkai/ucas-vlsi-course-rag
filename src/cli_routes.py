@@ -43,19 +43,13 @@ class Route:
                                allow_cloud=True, allow_cloud_image=self.has_image)
         self.reason = ''
 
-    def generate(self, handler, messages, session, images, transcribing=False, extracted=False):
+    def generate(self, handler, messages, session, images, transcribing=False):
         """转录失败后不重复尝试相同 CLI。仅在实际切到 API 时取用临时密钥。"""
         if not self.reason:
             try:
-                if images and self.name == 'antigravity':
-                    if not extracted:
-                        raise cli.Unavailable('agy 需要先提取题图信息，请配置本机视觉模型或支持读图的在线备用。')
-                    reply = cli.generate(self.opt, messages)
-                    reply['image_mode'] = 'transcript'
-                else:
-                    reply = cli.generate(self.opt, messages, images[0] if images else None)
-                    if images:
-                        reply['image_mode'] = 'original'
+                reply = cli.generate(self.opt, messages, images[0] if images else None)
+                if images:
+                    reply['image_mode'] = 'original'
                 return reply
             except cli.Unavailable as exc:
                 self.reason = str(exc)

@@ -158,7 +158,19 @@ def compute(key,params,s='',goal='',part=0):
             if has('length') or re.search('延时|延迟',s):
                 if need('rline cg cmax length'):
                     for name,c in [('min','cg'),('max','cmax')]:emit(name,step('elmore',cg=p[c]),'ps')
-        if key=='logic' and need('upper lower en0 en1'):
+        if key=='logic' and 'pdn' in p and 'pun' in p:
+            from solvers import truth
+            expr='!('+p['pdn']+')'
+            check=truth(expr,p['pun'])
+            if not check.startswith('两式在所有输入上等价'):
+                raise ValueError('上拉和下拉没有互补，不能确定静态输出。')
+            down=truth(p['pdn'],'').latex.split('$$')[1][2:]
+            up=truth(p['pun'],'').latex.split('$$')[1][2:]
+            notes.extend(['先沿电源到输出、输出到地分别找通路。串联取与，并联取或。PMOS 低电平导通，NMOS 高电平导通。',
+                          r'$$P_{\rm on}='+up+r',\qquad N_{\rm on}='+down+'$$',
+                          r'下拉导通时输出低电平。令 $F=\overline{N_{\rm on}}$，$G=P_{\rm on}$，逐项核对两式。',check.latex])
+            emit('out',expr)
+        elif key=='logic' and need('upper lower en0 en1'):
             z=solve('mux',{k:p[k] for k in ('upper','lower','en0','en1')})
             notes.append(z.get('latex') or z['steps'])
             emit('out','({en0})&!({upper})+({en1})&!({lower})'.format(**p))

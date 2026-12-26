@@ -124,7 +124,7 @@ def executable(provider):
 def catalog():
     # PowerShell 的 Invoke-RestMethod 无法将空属性名反序列化为 PSCustomObject。
     return {key: dict(name=name, installed=bool(executable(key)), levels={k or 'default': v for k,v in levels(key).items()},
-                      login=BINS[key] + ' login', image='original' if key == 'codex' else 'transcript')
+                      login=BINS[key] + ' login', image='original')
             for key, name in NAMES.items()}
 
 
@@ -330,6 +330,33 @@ def _final(provider, rc, out, err, last=''):
     return text
 
 
+def _agy_picture(opt, prompt, picture, cwd, timeout):
+    from agy_acp import Client, AcpError
+    from providers import validate_images
+    try:
+        validate_images('portable',[picture])
+    except ValueError as exc:
+        raise Unavailable('题图不是有效的 PNG 或 JPEG。') from exc
+    command=executable('antigravity')
+    if not command:raise Unavailable('未找到 agy。')
+    model,effort=effective_model('antigravity',opt['model'],opt['thinking'])
+    client=Client(command,cwd,_env(),timeout,_terminate)
+    watchdog=threading.Timer(timeout,_terminate,args=(client.proc,))
+    watchdog.daemon=True
+    watchdog.start()
+    try:
+        client.start(model,effort)
+        text=client.submit(prompt,picture,'image/png' if picture.startswith('iVBORw0KGgo') else 'image/jpeg')
+        return _final('antigravity',0,json.dumps(dict(status='SUCCESS',response=text)),'')
+    except AcpError as exc:
+        raise Unavailable(str(exc)) from None
+    except (KeyError,TypeError,AttributeError,subprocess.SubprocessError):
+        raise Unavailable('agy 读图协议不兼容。') from None
+    finally:
+        watchdog.cancel()
+        client.close()
+
+
 def _turn(opt, prompt, picture=None, timeout=180):
     provider, model, effort = opt['provider'], opt['model'], opt['thinking']
     if not CAPACITY.acquire(blocking=False):
@@ -351,7 +378,7 @@ def _turn(opt, prompt, picture=None, timeout=180):
                     last = answer.read_text(encoding='utf8', errors='replace')
             else:
                 if picture:
-                    raise Unavailable('agy 仅接收已提取的图中文字和连接信息。')
+                    return _agy_picture(opt,prompt,picture,cwd,timeout)
                 request = json.dumps(dict(event='user', message=dict(content=prompt)), ensure_ascii=False)
                 rc, out, err = _run(provider, _agy_args(model, effort, timeout), cwd, (request + '\n').encode('utf8'), timeout + 8)
             return _final(provider, rc, out, err, last)

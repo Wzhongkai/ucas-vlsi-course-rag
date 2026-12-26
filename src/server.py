@@ -3,7 +3,9 @@ from providers import catalog,answer_model,model_options,local_options,checked_k
 from cmos_image import read_mux,guidance,verify_output,format_output
 from ask import enrich,checked_answer
 from toolflow import Session
+import base64
 import keystore
+import picture_text
 import cli_bridge
 import cli_routes
 import teacher
@@ -17,6 +19,20 @@ from functools import lru_cache
 import pymupdf
 WEB=BASE/'web'
 LOCK=threading.Lock()
+
+def text_local(opt):
+    return opt.get('provider') in ('local','qwen4b') or (opt.get('provider')=='ollama' and
+           re.match(r'(?i)^qwen3(?:[:._]|-4b)',str(opt.get('model',''))) is not None)
+
+def image_only(data):
+    if set(data)!={'images'}:raise ValueError('本机 OCR 只接受一张题图。')
+    images=validate_images('portable',data['images'])
+    if not images:raise ValueError('请先添加题图。')
+    if not picture_text.available():raise ValueError('本机 OCR 未安装，请检查项目依赖。')
+    try:
+        return picture_text.inspect_picture(base64.b64decode(images[0],validate=True))
+    except (RuntimeError,ImportError,OSError):
+        raise ValueError('本机 OCR 无法运行，仍可手动输入或向支持图片的模型提交。') from None
 
 ANSWER_STYLE=(
     '你是超大规模集成电路课程的答题者。直接解答用户的原题，第一句给出所求结论，随后说明理由。'
@@ -153,58 +169,105 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         self.end_headers();self.wfile.write(body)
     def course_answer(self,a,generate):
-        import planner4b,portable,pipeline
-        from providers import DIAGRAM_PROMPT,clean_transcript
-        images=a.get('images');ocr=figure='';topology=None;need_figure=False
+        import planner4b,pipeline
+        from picture_text import available,inspect_picture
+        images=a.get('images')
         a=dict(a)
-        route=cli_routes.Route(a) if generate and cli_bridge.is_cli(a.get('provider')) else None
-        def write(messages,session=None,transcribing=False):
+        provider=a.get('provider','') if generate else ''
+        cloud=cli_bridge.is_cli(provider) or provider in IMAGE_MODELS
+        if provider=='qwen4b':
+            model_options(provider,a.get('model',planner4b.NAME),a.get('thinking'),a.get('endpoint',''))
+            if a.get('api_key') or a.get('fallback') is not None or a.get('use_temporary'):
+                raise ValueError('本机 4B 不接收云端配置。')
+        if cloud and (a.get('allow_cloud') is not True or images and a.get('allow_cloud_image') is not True):
+            raise ValueError('未允许向在线模型提交本题或图片。')
+        if images and cloud:
+            # 原图可直接交给视觉模型，本机仅同步准备检索与确定性计算，避免先加载 4B。
+            a['use_4b']=False
+        # 文本型备用放在图文服务之后运行，避免将图片或凭据传给文本模型。
+        text_backup=None
+        if cloud and a.get('fallback') is not None:
+            local=local_options(a['fallback'])
+            if local['provider']=='qwen4b' or (images and text_local(local)):
+                text_backup=local
+                a.pop('fallback')
+        route=cli_routes.Route(a) if generate and cli_bridge.is_cli(provider) else None
+        def write(messages,session=None):
             if route:
-                extracted=bool(topology or figure or (ocr and not need_figure))
-                return route.generate(self,messages,session,images,transcribing,extracted=extracted)
+                return route.generate(self,messages,session,images)
             return self.generate_answer(a,messages,session=session,has_image=bool(images),images=images)
         if not images and a.get('has_image'):raise ValueError('没有收到题图，请重新上传。')
+        ocr=figure=''
+        topology=None
+        reading={}
+        attention=[]
+        submitted=a.get('image_input') in ('prefilled','edited')
         if images:
-            provider=a.get('provider','portable') if generate else 'portable'
-            cloud=bool(route) or provider in IMAGE_MODELS
-            # CLI 的双重授权已由 Route 校验，此处复用原始 PNG/JPEG 及尺寸检查。
-            validate_images('portable' if route else provider,images,a.get('allow_cloud') is True and a.get('allow_cloud_image') is True)
-            if not a.get('q'):a['q']=PHOTO_PROMPT
             if not cloud and (a.get('api_key') or a.get('fallback') is not None or a.get('use_temporary')):
                 raise ValueError('本机读图不接收云端配置。')
-            reader=(route.local or {}) if route else (a if not cloud else a.get('fallback') or {})
-            if reader.get('provider') not in ('ollama','portable') and portable.available():
-                reader={'provider':'portable','model':portable.NAME}
-            def read(diagram=False):
-                if reader.get('provider') in ('ollama','portable'):
+            validate_images('portable' if route or not provider or provider=='local' else provider,images,
+                            a.get('allow_cloud') is True and a.get('allow_cloud_image') is True)
+            if not isinstance(a.get('q',''),str) or len(a.get('q',''))>5000:
+                raise ValueError('请提交 5000 字以内的题干。')
+            if submitted:
+                # 编辑后只解析当前文本，绝不把最初识别值重新附到题面。
+                stem,_,figure=a.get('q','').partition('【图中信息】')
+                a['q']=stem.strip() or PHOTO_PROMPT
+                figure=figure.strip()
+                if re.search(r'(?m)^[ \t]*(?:上|下)拉导通[ \t]*[:=：＝]',figure):
+                    from mos_network import parse_static
+                    try:topology=parse_static(figure)['topology']
+                    except ValueError as exc:attention.append(str(exc))
+                elif '双传输门选择器' in figure or '上路使能' in figure:
+                    from circuit_reader import parse_mux
                     try:
-                        return transcribe_image(reader['provider'],reader.get('model',''),reader.get('thinking'),reader.get('endpoint',''),images,**({'diagram':True} if diagram else {}))
+                        parsed=parse_mux(figure)
+                        if parsed:topology=parsed['topology']
+                        else:attention.append('缺少传输门下拉条件或使能，请核对上下两路。')
+                    except ValueError as exc:attention.append(str(exc))
+                if a.get('image_partial') is True and a.get('image_input')!='edited':
+                    attention.append('未能完整确认图中连线或极性，请在输入框补充关键连接。')
+            else:
+                # 脚本或旧前端直接交图时，同样先使用本机 OCR，绝不隐式启动视觉大模型。
+                if available():
+                    try:
+                        reading=inspect_picture(base64.b64decode(images[0],validate=True))
+                    except (ValueError,RuntimeError,ImportError,OSError):
+                        reading={}
+                if reading:
+                    ocr,figure=reading['text'],reading['figure']
+                    shape=reading['diagram']
+                    topology=shape.get('topology')
+                    if shape['kind']=='partial':
+                        attention.extend(shape.get('review',[]))
+                elif not submitted:
+                    with LOCK:topology=read_mux(images[0])
+                    if topology:figure=guidance(topology).split('复算式')[0]
+                if not a.get('q'):a['q']=PHOTO_PROMPT
+                reader={} if cloud else a
+                if not (ocr or figure) and reader.get('provider') in ('ollama','portable') and not text_local(reader):
+                    # 仅在用户明确选择视觉模型且没有本地识字结果时使用。
+                    try:
+                        ocr=transcribe_image(reader['provider'],reader.get('model',''),reader.get('thinking'),reader.get('endpoint',''),images)
+                        if re.search(r'\[有图\]|如图|下图|图示|电路图|图所示',ocr):
+                            figure=transcribe_image(reader['provider'],reader.get('model',''),reader.get('thinking'),reader.get('endpoint',''),images,diagram=True)
                     except (OSError,ValueError):
-                        if not cloud:return ''
-                return ''
-            ocr=read()
-            with LOCK:topology=read_mux(images[0])
-            need_figure=bool(re.search(r'\[有图\]|如图|下图|图示|图中|电路图|波形图|电路的逻辑|图所示',ocr or a.get('q','')))
-            if topology:figure=guidance(topology).split('复算式')[0]
-            elif need_figure:
-                figure=read(True)
-                if route and re.fullmatch(r'(?:空|无|无图|无示意图|无法辨认|\[不确定\])[。.]?',figure.strip()):figure=''
-            missing_diagram=route and route.name=='antigravity' and need_figure and not figure and not topology
-            if ((not ocr and not topology and not figure) or missing_diagram) and cloud and generate:
-                # 无本地视觉组件时，使用本题授权的同一模型预读。临时密钥只在这次请求内复用。
-                if not route and a.get('use_temporary'):
-                    key,expired=self.credentials(a,True)
-                    if expired:raise ValueError('本题临时密钥已失效。')
-                    a.update(api_key=key,use_temporary=False)
-                transcript=write([dict(role='system',content='仅做题图转录，不解题。'),
-                    dict(role='user',content='按顺序转录中文题目、上下标、单位和选项。若有图，另起一行用【图中事实】开始。'+DIAGRAM_PROMPT)],transcribing=True)
-                ocr,_,figure=clean_transcript(transcript['answer'][:4000]).partition('【图中事实】')
-            if not ocr and not figure and photo_prompt(a['q']):raise ValueError('题图未能转录，请检查视觉模型或图片清晰度。')
+                        pass
+            if not (ocr or figure or topology) and photo_prompt(a['q']):
+                attention.append('没有读到可靠的题面，请裁剪或在输入框补充文字。')
         doc,question,source=pipeline.run(self.server.lib,a,ocr,figure,topology)
-        if not generate:return doc
         trace=doc['pipeline']
+        if images:
+            if reading:doc['reading']=reading
+            trace['image_input']=a.get('image_input','local_ocr')
+            if attention:trace['image_review']=attention
+            if cloud or provider=='portable':
+                question+='\n【读图要求】核对原图、输入框和自动计算所用条件，独立解答。'
+                question+=('输入框有手动修订，明确改动的条件和连接优先，其余细节对照原图。'
+                           if a.get('image_input')=='edited' else '自动识别与原图冲突时，以原图为准。')
+        if not generate:return doc
         # 题面相矛盾时，即使模型要求一个数值，也不能靠选择其中一个条件消除矛盾。
-        if trace['method']=='compound' and trace['issues'] and not trace['outputs']:
+        if trace['method']=='compound' and trace['issues'] and not trace['outputs'] and not (images and cloud):
             problems='\n'.join('- '+x for x in trace['issues'])
             conflict=any(x['kind']=='conflict' for x in trace['trees']) or '不一致' in problems
             if conflict or not re.search('符号解|表达式|写出公式|定性|用字母|推导关系',question):
@@ -221,30 +284,50 @@ class Handler(BaseHTTPRequestHandler):
         if doc['pipeline'].get('choices'):
             messages[0]['content']+=' 选择题先用一句话说明决定性依据，再写正确选项字母及原意。固定的程序校验结果不改写，核对否定词和方向。'
         explain=pipeline.compound_messages(doc,question)
-        if explain:messages=explain
+        if explain and not (images and cloud):messages=explain
         reply={}
-        if a.get('model') or route:
+        if (a.get('model') or route) and provider!='qwen4b' and not (images and text_local(a)):
             if a.get('provider') in IMAGE_MODELS and a.get('allow_cloud') is not True:raise ValueError('未允许使用在线服务。')
             session=None
-            if not (doc['calculations'] or doc['solution'] or doc.get('diagram') or doc['pipeline']['choices'] or doc['pipeline']['issues']):
+            if not (images or doc['calculations'] or doc['solution'] or doc.get('diagram') or doc['pipeline']['choices'] or doc['pipeline']['issues']):
                 session=Session(dict(query=question,tools=doc['tools'],image_attached=bool(images)))
                 session.require_answer=True
             try:
                 reply=write(messages,session)
+                if images:reply['image_mode']='original'
                 if session:
                     session.complete()
                     session.attach(doc)
             except (ValueError,OSError):
                 doc['model_error']='所选模型未能完成作答。'
-        if not reply.get('answer') and planner4b.available() and (not images or ocr or topology):
-            try:
-                concise=explain[1]['content'] if explain else question[:1700]+'\n依据\n'+source[:1550]+'\n'+doc['pipeline']['summary'][:450]
-                answer=planner4b.chat(messages[0]['content'],concise,limit=1100)
-                reply=dict(answer=answer,provider='local',model=planner4b.NAME,generated=True)
-                if route or a.get('provider') in IMAGE_MODELS:reply['fallback_from']=a['provider']
-                if images:reply['image_mode']='transcript'
-            except (ValueError,OSError,KeyError,IndexError):pass
-        if explain:reply=pipeline.compound_answer(doc,reply)
+        if not reply.get('answer') and attention and images:
+            trace.update(blocked=True,status='待核对')
+            return dict(doc,answer='**图中条件待核对**\n\n'+'\n\n'.join([*attention,figure or ocr]),
+                        provider='tools',model='',from_tools=True,generated=False)
+        if not reply.get('answer'):
+            local=text_backup if cloud else a
+            use_builtin=not (local and local.get('model') and local.get('provider') in ('local','ollama'))
+            if not use_builtin and images and text_local(local):
+                try:
+                    reply=self.generate_answer(local,messages)
+                    reply['image_mode']='transcript'
+                    if cloud:reply['fallback_from']=provider
+                except (ValueError,OSError):
+                    doc['model_error']='本机接口未能完成作答。'
+            elif planner4b.available():
+                try:
+                    planned=explain or pipeline.local_explanation(doc,question)
+                    local_messages=planned or messages
+                    answer=planner4b.answer(local_messages[0]['content'],local_messages[1]['content'],brief=bool(planned))
+                    reply=dict(answer=answer,provider='qwen4b',model=planner4b.NAME,generated=True)
+                    if cloud:reply['fallback_from']=provider
+                    if images:reply['image_mode']='transcript'
+                    if planned and not explain:
+                        reply=pipeline.with_verified_steps(doc,reply)
+                except (ValueError,OSError,KeyError,IndexError,RuntimeError):
+                    doc['model_error']='本机 4B 未能完成作答，保留可核对的计算步骤。'
+        if explain and not (images and reply.get('image_mode')=='original' and cloud):
+            reply=pipeline.compound_answer(doc,reply)
         if not reply.get('answer'):
             reply=dict(answer=pipeline.fallback(doc),provider='tools',model='',from_tools=True,generated=False)
         if topology:
@@ -263,12 +346,15 @@ class Handler(BaseHTTPRequestHandler):
             a=dict(u.parse_qsl(parts.query,keep_blank_values=True))
             if post:
                 n=int(self.headers.get('Content-Length','0'))
-                limit=5*1024*1024 if path in ('/api/answer','/api/pipeline') else 65536
+                limit=5*1024*1024 if path in ('/api/answer','/api/pipeline','/api/ocr') else 65536
                 if not 0<n<=limit or self.headers.get_content_type()!='application/json':return self.send({'error':f'需要 JSON，最大 {limit//1024} KiB'},status=400)
                 a=json.loads(self.rfile.read(n).decode('utf8'))
                 if not isinstance(a,dict):raise ValueError('需要 JSON 对象')
             lib=self.server.lib
-            if path=='/api/health':return self.send(dict(service='vlsi-offline',auto_tools=True,rag_pipeline=True,cli_providers=list(cli_bridge.NAMES),solutions=len(lib.book.parts),entries=len(lib.rows),dim=lib.matrix.shape[1],counts=lib.counts,pages=lib.lengths))
+            if path=='/api/ocr':
+                if not post:raise ValueError('请通过 POST 提交题图。')
+                return self.send(image_only(a))
+            if path=='/api/health':return self.send(dict(service='vlsi-offline',auto_tools=True,rag_pipeline=True,ocr=picture_text.available(),qwen4b='qwen4b' in PROVIDERS,cli_providers=list(cli_bridge.NAMES),solutions=len(lib.book.parts),entries=len(lib.rows),dim=lib.matrix.shape[1],counts=lib.counts,pages=lib.lengths))
             if getattr(lib,'study',False) and (path in ('/solutions.pdf','/homework','/homework.html') or path.startswith('/solution/')):
                 return self.send({'error':'公开笔记版不含作业原卷。'},status=404)
             if path=='/solutions.pdf' and not post:return self.send(teacher.asset('pdf'),'application/pdf')
@@ -279,7 +365,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(dict(names=NAMES,kinds=KINDS,counts=lib.counts,pages=lib.lengths,tools=schema(),image_reader=True,model_answers=True,rag_pipeline=True,study=getattr(lib,'study',False),
                     entries=[{k:r[k] for k in ('id','chapter','title','type','kind','ref','p1','p2','tool')} for r in lib.rows]))
             if path=='/api/tools':return self.send(schema())
-            if path in ('/api/knowledge','/api/formula','/api/calculate','/api/derive','/api/pipeline','/api/symbols') or (post and path=='/api/answer' and (a.get('pipeline') is True or cli_bridge.is_cli(a.get('provider')))):
+            if path in ('/api/knowledge','/api/formula','/api/calculate','/api/derive','/api/pipeline','/api/symbols') or (post and path=='/api/answer' and (a.get('pipeline') is True or a.get('provider')=='qwen4b' or cli_bridge.is_cli(a.get('provider')))):
                 import pipeline,formula_tools,exam_models,planner4b
                 db=pipeline.index(lib)
                 if path=='/api/knowledge':
@@ -310,7 +396,7 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/settings':
                 token=self.token()
                 current,reuse=self.server.temporary(token) or (None,False)
-                if not post:return self.send(dict(providers=catalog(),cli=cli_bridge.catalog(),temporary=current,reuse_key=reuse,saved=keystore.saved(),can_persist=os.name=='nt'))
+                if not post:return self.send(dict(providers=catalog(),cli=cli_bridge.catalog(),ocr=picture_text.available(),temporary=current,reuse_key=reuse,saved=keystore.saved(),can_persist=os.name=='nt'))
                 opts=model_options(a.get('provider'),a.get('model'),a.get('thinking'),a.get('endpoint',''))
                 if 'cli' in a:opts['cli']=cli_bridge.preferences(a['cli'])
                 code=opts['provider']

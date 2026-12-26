@@ -3,6 +3,8 @@
 .qa-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .qa-row select{padding:4px 8px;font-size:13px}
 .qa textarea{font:inherit;margin-top:9px;line-height:1.6}
+.ocr-picture{display:block;max-width:100%;height:auto;margin:0 auto 14px;background:white}
+#finder #query{max-height:32vh;overflow-y:auto}
 .qa-preview{margin:12px 0 22px;border:1px solid var(--line);border-radius:9px;background:#f6f9f5;padding:9px 13px}
 .qa-preview summary{cursor:pointer;color:var(--green);font-size:14px;font-weight:500}
 .qa-preview textarea{font-size:13px;line-height:1.7}

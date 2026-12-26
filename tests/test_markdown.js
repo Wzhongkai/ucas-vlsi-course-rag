@@ -24,6 +24,10 @@ assert.match(md.render('> 推导\n\n$$\n\\frac{W_p}{W_n}\n$$'),/katex-display/);
 assert.match(md.render('**结论** \\(\\tau=RC\\)'),/class="katex"/);
 assert.match(md.render('\x60\x60\x60c\nW = 2 * L;\n\x60\x60\x60'),/<pre><code/);
 assert.equal(md.query('F=!(AB+AC+BC)'), 'F=!(AB+AC+BC)');
+for(const s of ['上路下拉 = A&B\n下路下拉 = C\n上路使能 = !P\n下路使能 = P',
+                '上拉导通 = !A&!C+!B&!C\n下拉导通 = A&B+C','tox=2×10^-8m, ND=10^20/cm³']){
+  assert.equal(md.query(s),s);
+}
 assert.doesNotMatch(md.render('![附图](https://example.org/a.png)'),/<img/);
 assert.match(md.render('![课程电路图](/solution/16-1.png)'),/img class="course-figure"/);
 assert.match(md.render('![动态计算图](/diagram/0.svg)',[{svg:'<svg/>'}]),/data:image\/svg\+xml/);

@@ -15,8 +15,9 @@ const helpers=vm.runInNewContext(qa.slice(0,qa.indexOf('\n(()=>{'))+';({answerRe
  {api:async(name,body)=>{assert.equal(name,'answer');sent=body;return {}}});
 const params={has_image:true,images:['image'],q:'测试'};
 async function test(){
+ const state={providers};
  const profile=vm.runInNewContext(read('profile.js')+';modelProfile',{
-   fetch:async()=>({ok:true,json:async()=>({providers})}),
+   fetch:async()=>({ok:true,json:async()=>state}),
    localStorage:{getItem:()=>JSON.stringify(saved)}
  });
  const route=async(image=true,connected=true)=>(await profile.read()).route(image,connected);
@@ -53,6 +54,26 @@ async function test(){
  delete providers.portable;saved.offline='';
  assert.equal((await profile.read()).vision,true);
  assert.equal((await route()).config.provider,'deepseek');
+ state.ocr=true;
+ providers.qwen4b=provider(['Qwen3-4B-Instruct-2507']);
+ providers.portable=provider(['vision']);
+ saved.offline='portable';
+ assert.equal((await route()).fallback.provider,'qwen4b');
+ assert.equal((await route(true,false)).config.provider,'qwen4b');
+ saved.offline='ollama';saved.profiles.ollama={model:'qwen3-vl:8b'};
+ assert.equal((await route(false,false)).config.provider,'qwen4b');
+ saved.localVersion=2;
+ assert.equal((await route(true,false)).config.provider,'ollama');
+ saved.offline='portable';assert.equal((await route(true,false)).config.provider,'portable');
+ delete providers.portable;delete saved.localVersion;
+ assert.equal((await route(true,false)).config.provider,'qwen4b');
+ saved.policy='local';saved.offline='local';
+ assert.equal((await route()).config.provider,'local');
+ saved.offline='';delete providers.qwen4b;
+ assert.equal((await profile.read()).vision,true);
+ const pure=helpers.answerRequest(params,await route());
+ assert.equal(pure.images[0],'image');
+ for(const k of ['provider','allow_cloud','allow_cloud_image','use_temporary','fallback'])assert.equal(pure[k],undefined);
  console.log('Online vision, local-only, photo-only privacy, offline fallback, lightweight package and text routes OK');
 }
 test().catch(e=>{console.error(e);process.exitCode=1});

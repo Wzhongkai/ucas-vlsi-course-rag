@@ -107,6 +107,7 @@ def extract(doc,method):
             for m in re.finditer(prefix+VALUE.pattern,s):
                 # F（总扇出）和 f（频率）规范化后同形，功耗题按量纲消歧。
                 name=m.string[m.start():m.start(1)].strip(' =:为约取是≈')
+                if k=='delay' and name=='tp' and re.match(r'tp[01]\s*(?:为|=)',m.string[m.start():]):continue
                 if name=='f' and k=='fanout' and m[2] in LOOK['mhz']:continue
                 if name=='f' and k=='freq' and not m[2] and '反相器链' in s:continue
                 if m.start(1)>0 and s[m.start(1)-1].isascii() and s[m.start(1)-1].isalpha() and m.end(1)<len(s) and s[m.end(1)]=='=':continue

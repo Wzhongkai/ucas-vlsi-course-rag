@@ -487,7 +487,7 @@ async function requestModelAnswer(body,photoOnly,catalog,basis){
    try{
      const source=(await file.text()).trim();
      if(!source||source.length>30000){toast('文件为空或过长，请选择单道题');return}
-     q.value=source;q.dispatchEvent(new Event('input',{bubbles:true}));setPreview(true)
+     q.value=source;q.dispatchEvent(new CustomEvent('input',{bubbles:true,detail:{replaceQuestion:true}}));setPreview(true)
    }catch{toast('无法读取这个 Markdown 文件')}
  }
  mdFile.onchange=()=>{const file=mdFile.files[0];mdFile.value='';importQuestion(file)};
@@ -495,6 +495,7 @@ async function requestModelAnswer(body,photoOnly,catalog,basis){
  form.addEventListener('drop',e=>{
    const file=e.dataTransfer?.files?.[0];if(!file)return;
    e.preventDefault();
+   if(file.type.startsWith('image/')&&practice){practice.attach(file);return}
    if(!/\.(?:md|markdown)$/i.test(file.name)){toast('请拖入 Markdown 题目文件，图片可粘贴或用图片按钮添加');return}
    if(q.value.trim()){toast('请先清空当前题目再导入文件');return}
    importQuestion(file)
@@ -519,7 +520,7 @@ async function requestModelAnswer(body,photoOnly,catalog,basis){
    if(!practice)return;
    const n=practice.calculations().length,photo=!!practice.image()||practice.pending();
    extra.textContent=n?'已附 '+n+' 组复算':'复算与资料预览';
-   q.rows=Math.min(5,Math.max(2,q.value.split('\n').length));
+   q.rows=Math.min(photo?9:5,Math.max(2,q.value.split('\n').length+(photo?1:0)));
    go.disabled=practice.pending();
    route=profile?.route(photo,navigator.onLine!==false);
    practice.destination(route);
@@ -674,11 +675,12 @@ async function requestModelAnswer(body,photoOnly,catalog,basis){
    if(doc.incomplete)throw Error('模型回答被截断，下方可查阅完整的本机资料。');
    if(!isGenerated(doc)&&!(doc.pipeline&&doc.from_tools&&doc.answer))throw Error('模型没有返回正文，下方仅展示可用资料。');
    const answer=courseMarkdown.unwrap(doc.answer);
-   const local=['local','portable','ollama'].includes(doc.provider);
-   const writer=({codex:'Codex CLI',antigravity:'agy CLI'})[doc.provider]||(local?'本机模型':'在线模型');
+   const local=['local','portable','ollama','qwen4b'].includes(doc.provider);
+   const writer=({codex:'Codex CLI',antigravity:'agy CLI',qwen4b:'Qwen3-4B · 本机',portable:'Qwen3-VL · 本机'})[doc.provider]||(local?'本机模型':'在线模型');
    const switchNote=doc.fallback_from?'（已切换至备用）':'';
-   const imageMode=doc.image_mode==='transcript'?' · 根据本机提取的图文':job.image?' · 原图输入':'';
-   const label=doc.pipeline?.blocked?'本机计算 · 待核对条件':doc.from_tools?'离线计算与课程资料 · 模型未生成正文':
+   const imageMode=doc.image_mode==='transcript'?' · 按输入框图文':job.image?(job.params?.image_converted?' · 图片和文字':' · 原图和文字'):'';
+   const label=doc.pipeline?.blocked?'本机计算 · 待核对条件':doc.from_tools?
+     (doc.pipeline?.plan?'Qwen3-4B 选工具 · 程序复算':'离线计算与课程资料 · 模型未生成正文'):
      writer+(writer.endsWith('CLI')?' · ':'')+(doc.explained?'讲解 · 程序计算':'解答')+imageMode+switchNote;
    const diagrams=doc.diagram?[doc.diagram,...(doc.diagram.alternatives||[])]:[];
    job.result.replaceChildren(el('div',label,'answer-source'),courseMarkdown.view(answer,diagrams));
@@ -739,7 +741,12 @@ async function requestModelAnswer(body,photoOnly,catalog,basis){
    if(profile&&profile.revision!==modelProfile.revision()){
      refreshProfile();toast('设置已更新，请核对后重新检索');return
    }
-   if(args.has_image)args.images=[practice.image()];
+   if(args.has_image){
+     Object.assign(args,practice.reading(),{images:[practice.image()]});
+     if(args.image_input==='edited'&&!q.value.trim()&&!route?.cloud){
+       toast('输入框已清空，请保留题干或补充图中信息。');return
+     }
+   }
    const existing=jobs.find(j=>j.params&&JSON.stringify(j.params)===JSON.stringify(args));
    if(existing){openAnswer(existing);toast('本题已在解答中');return}
    if(jobs.length>=limit){
@@ -804,14 +811,14 @@ async function requestModelAnswer(body,photoOnly,catalog,basis){
    go.click()
  });
  libraryReady.then(async()=>{
-   practice=practicePanel(form,q,refreshDraft,showTools);
+   practice=practicePanel(form,q,refreshDraft,showTools,()=>{setPreview(false);practice.questionChanged();sync()});
    practice.visible(false);
    add(tools,add(el('div',null,'qa-row'),el('b','检索摘录'),count),preview,practice.wrap,
      add(el('div',null,'actions'),button('完成',()=>$('modal').close(),'solid')));
    extra.onclick=showTools;count.onchange=retrieve;
    extra.disabled=false;
    q.addEventListener('input',e=>{
-     practice.questionChanged(!e.isTrusted);sync()
+     practice.questionChanged(e.detail?.replaceQuestion===true);sync()
    });
    $('blind').addEventListener('change',()=>{practice.questionChanged();sync()});
    window.addEventListener('online',sync);window.addEventListener('offline',sync);

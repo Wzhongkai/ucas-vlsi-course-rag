@@ -1,48 +1,104 @@
 'use strict';
-// 题图只在检索解答时发送，资料预览不含图片数据。
-function practicePanel(root,q,refresh,showTools){
+// 上传后只调用同源离线识别。识别完成前的键入、换图和撤销都不能被旧任务覆盖。
+function practicePanel(root,q,refresh,showTools,filled){
  const wrap=el('div',null,'practice');
  const pick=el('input');pick.type='file';pick.accept='image/png,image/jpeg,image/webp';pick.hidden=true;
  const upload=$('add-image'),img=el('img'),caption=el('span',null,'small');
  const originalPlaceholder=q.placeholder;
  upload.onclick=()=>pick.click();
  img.alt='当前题图';
- let image='',visible=false,preparing=false,revision=0;
+ let image='',visible=false,preparing=false,revision=0,scan=null,prefill='',userPrefix='',encoded='原图';
+ const report=button('查看原图与识别记录',()=>{
+   if(!image)return;
+   const box=modal('原图与识别记录',true),full=el('img');
+   full.src=img.src;full.alt='题目原图';full.className='ocr-picture';
+   box.append(full);
+   if(!scan)return;
+   box.append(el('h3','OCR 原文'),el('p',scan.raw||'未识别到文字','textblock'));
+   if(scan.figure)box.append(el('h3','图中信息'),el('p',scan.figure,'textblock'));
+   if(scan.diagram?.explanation)box.append(el('p',scan.diagram.explanation,'textblock'));
+   if(scan.diagram?.expression)box.append(el('p','Out = '+scan.diagram.expression,'textblock'));
+   if(scan.corrections?.length){
+     box.append(el('h3','自动修正'));
+     for(const item of scan.corrections)box.append(el('p',item.before+' → '+item.after+'　'+item.reason,'small'))
+   }
+   for(const msg of scan.review||[])box.append(el('p',msg,'qa-hint cloud'));
+   box.append(el('p','这里显示首次识别记录。检索使用输入框中的最新内容。','small'))
+ });
  const clear=button('移除题图',()=>remove(true));
  const guide=button('核对传输门',()=>{
    manual=true;sourceParams={};chooser.value='mux';populate();
    for(const n of grid.querySelectorAll('input')){n.placeholder=n.value;n.value=''}
    showTools();panel.open=true;grid.querySelector('input').focus()
  });
- const picture=add(el('div',null,'qa-photo'),img,caption,guide,clear);picture.hidden=true;
+ const picture=add(el('div',null,'qa-photo'),img,caption,report,guide,clear);picture.hidden=true;
  const error=el('div',null,'qa-warn');error.setAttribute('role','status');
  $('attachments').append(pick,error,picture);
- function remove(refreshNow){
+ function remove(refreshNow,restore=true,replacing=false){
+   let reset=restore&&prefill&&q.value===prefill;
+   if(!reset&&replacing&&prefill&&q.value){
+     // 换图时不能把上一张的已修改参数带入新题。用户可取消以保留编辑。
+     if(!confirm('当前题图的识别内容已修改。换图将替换这部分内容，继续吗？'))return false;
+     reset=true
+   }
+   if(reset)q.value=userPrefix;
+   scan=null;prefill='';userPrefix='';
    ++revision;image='';preparing=false;img.removeAttribute('src');picture.hidden=true;error.textContent='';pick.value='';
    q.placeholder=originalPlaceholder;
-   if(refreshNow)refresh()
+   if(reset)filled();
+   if(refreshNow)refresh();
+   return true
  }
  async function attach(file){
    if(!visible||!file)return;
-   remove(false);preparing=true;const turn=revision;
+   if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>15*1024*1024){
+     error.textContent='请选一张 15 MiB 以内的 PNG、JPG 或 WebP。';pick.value='';return
+   }
+   if(!remove(false,true,true)){pick.value='';return}
+   preparing=true;const turn=revision;
    error.textContent='正在本机处理题图…';refresh();
    try{
-     if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>15*1024*1024)
-       throw Error('请选一张 15 MiB 以内的 PNG、JPG 或 WebP。');
      const bitmap=await createImageBitmap(file);
      if(revision!==turn){bitmap.close();return}
      const scale=Math.min(1,2400/Math.max(bitmap.width,bitmap.height),Math.sqrt(4500000/(bitmap.width*bitmap.height)));
-     const canvas=el('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
-     const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
-     ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
-     let src=canvas.toDataURL('image/png');if(src.length>4000000)src=canvas.toDataURL('image/jpeg',.92);
-     if(src.length>4194304)throw Error('图片过大，请裁剪电路或表格区域。');
-     image=src.split(',')[1];img.src=src;picture.hidden=false;error.textContent='';
-     caption.dataset.size=canvas.width+' × '+canvas.height;
+     const w=Math.max(1,Math.floor(bitmap.width*scale)),h=Math.max(1,Math.floor(bitmap.height*scale));
+     const original=scale===1&&file.size<=3*1024*1024&&['image/png','image/jpeg'].includes(file.type);
+     let src;
+     try{
+       if(original){
+         src=await new Promise((resolve,reject)=>{
+           const reader=new FileReader();reader.onload=()=>resolve(reader.result);
+           reader.onerror=()=>reject(Error('无法读取原图'));reader.readAsDataURL(file)
+         })
+       }else{
+         const canvas=el('canvas');canvas.width=w;canvas.height=h;
+         const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);
+         ctx.drawImage(bitmap,0,0,w,h);src=canvas.toDataURL('image/png');
+         if(src.length>4000000)src=canvas.toDataURL('image/jpeg',.92)
+       }
+     }finally{bitmap.close()}
+     if(revision!==turn)return;
+     const payload=src.split(',')[1];
+     if(payload.length>4194304)throw Error('图片过大，请裁剪电路或表格区域。');
+     encoded=original?'原图':scale<1?'已缩放':'已转码';
+     image=payload;img.src=src;picture.hidden=false;error.textContent='';
+     caption.dataset.size=w+' × '+h+' · '+encoded;
      if(!q.value.trim()){
        q.placeholder='题图已添加，直接点“检索”即可。也可以输入补充条件。';
        if(items.length){items.length=0;manual=false;reset();updateList()}
      }
+     refresh();
+     error.textContent='正在本机识别题干和电路连线…';
+     const read=await api('ocr',{images:[image]});
+     if(revision!==turn)return;
+     scan=read;
+     const generated=read.editable?.trim();
+     if(generated){
+       userPrefix=q.value;
+       prefill=[userPrefix.trimEnd(),generated].filter(Boolean).join('\n\n');
+       q.value=prefill;filled();q.scrollTop=0;
+       error.textContent=(read.review||[]).join('　')
+     }else error.textContent='未读出题干。可手动输入，或让支持图片的模型读原图。'
    }catch(e){if(revision===turn)error.textContent=e.message||'无法读取截图，请重试。'}
    finally{if(revision===turn){preparing=false;refresh()}}
  }
@@ -52,7 +108,7 @@ function practicePanel(root,q,refresh,showTools){
    if(!file)return;
    e.preventDefault();
    if(visible)attach(file);
-   else error.textContent='请在设置页配置在线读图服务或本机视觉模型。'
+   else error.textContent='请安装本机 OCR 或配置可读图的服务。'
  });
  const panel=el('details',null,'qa-math'),summary=el('summary','代入参数复算'),chooser=el('select');
  chooser.setAttribute('aria-label','选择复算工具');
@@ -107,18 +163,22 @@ function practicePanel(root,q,refresh,showTools){
  add(panel,summary,chooser,instructions,form);populate();
  add(wrap,panel,kept);
  return {
-   wrap,
+   wrap,attach,
+   reading(){
+     if(!image)return {};
+     return {image_input:q.value===prefill?'prefilled':'edited',
+             image_partial:scan?.diagram?.kind==='partial',image_converted:encoded!=='原图'}
+   },
    calculations:()=>items.map(({tool,params})=>({tool,params})),
    image:()=>image,pending:()=>preparing,
    destination(route){
      if(!image)return;
-     const target=route?.config?.provider==='antigravity'?'agy 使用本机提取的图文'+(route.apiFallback?'，备用 API 可读原图':''):
-       route?.cloud?'题图将发送至 '+(route.cli||route.config.model):
-       !route?.config?'暂无可用的读图模型':route.reason==='重启知识库后可在线读图'?'仅本机 · '+route.reason:'仅本机读图';
-     caption.textContent=caption.dataset.size+' · '+target
+     const target=route?.cloud?'提交时发送图片和文字给 '+(route.cli||route.config.model):'仅本机';
+     caption.textContent=caption.dataset.size+' · '+target+(prefill?' · '+(q.value===prefill?'已填入，可编辑':'已编辑'):'')
+     guide.hidden=!!scan&&scan.diagram?.kind!=='mux'&&scan.diagram?.kind!=='partial'
    },
    questionChanged(clearImage=false){
-     if(clearImage&&(image||preparing))remove(false);
+     if(clearImage&&(image||preparing))remove(false,false);
      if(items.length||manual||Object.keys(sourceParams).length){
        items.length=0;manual=false;sourceParams={};populate();updateList()
      }

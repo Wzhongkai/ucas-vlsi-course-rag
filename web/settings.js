@@ -1,11 +1,12 @@
 'use strict';
 (()=>{
  const $=id=>document.getElementById(id);
- const labels={portable:'离线视觉 · Qwen3-VL',local:'本机兼容接口',ollama:'Ollama',deepseek:'DeepSeek',openai:'GPT · OpenAI',anthropic:'Claude · Anthropic'};
+ const labels={qwen4b:'Qwen3-4B · 本机推理',portable:'Qwen3-VL 8B · 可选视觉模型',local:'本机兼容接口',ollama:'Ollama',deepseek:'DeepSeek',openai:'GPT · OpenAI',anthropic:'Claude · Anthropic'};
  const notes={
+   qwen4b:'由 Qwen3-4B 绑定参数并生成解答。题图先在本机转为文字和接线信息，修改后按输入框作答。',
    portable:'配套模型支持文字和图片。首次使用时自动加载，无需另装程序。',
    local:'请先启动本机 Chat Completions 服务，填写实际加载的模型名和回环地址。',
-   ollama:'填写已下载的本机模型名。读图需视觉模型。思考档位不确定时，可选“跟随模型”。',
+   ollama:'填写已下载的本机模型名。Qwen3 文本模型使用 OCR 题面，视觉模型可读原图。',
    '':'轻量包需要自备本机服务。也可将配套的 VLSI离线模型 文件夹放在知识库旁，再重启服务。'
  };
  let state,saving=false,cloud='',local='',cli='none',checkId=0;
@@ -51,7 +52,7 @@
      $('cli-model').value=choice.model;
      cliList();cliLevels(choice.thinking);
      cliResult(spec.installed?'已检测到 CLI，尚未检查登录':'未检测到 CLI，请检查安装及 PATH。',!spec.installed);
-     $('cli-note').textContent=(cli==='codex'?'Codex 可读取原图。':'agy 接收本机提取的题干和图中信息。未能提取时由支持读图的备用模型处理。')+
+     $('cli-note').textContent=(cli==='codex'?'Codex 可读取原图。':'agy 通过 ACP 接收原图和题干。旧版不支持时使用已配置的备用服务。')+
        '可在终端运行 '+spec.login+' 登录。测试只发送“只回复 OK”，会使用少量额度。'
    }
    showState()
@@ -92,14 +93,14 @@
    $('local-title').textContent=only?'本机模型':'本机备用模型';
    badge('cloud-status',!api?'已停用':entered?'待保存':saved?'已持久化保存':previous?(state.reuse?'会话密钥':'一次性密钥'):env?'环境变量已配置':'未配置密钥',api&&ready);
    const localReady=local&&$('local-name').value.trim();
-   badge('local-status',!localReady?'未配置':local==='portable'?'已配套':only?'本机运行':'备用',!!localReady);
+   badge('local-status',!localReady?'未配置':['portable','qwen4b'].includes(local)?'已配套':only?'本机运行':'备用',!!localReady);
    $('route-note').textContent=[selected&&state.cli[cli].name,api&&ready&&labels[cloud],localReady&&labels[local],'本机资料与计算'].filter(Boolean).join(' → ');
    $('tip').className=!localReady?'warn':'';
    $('tip').textContent=!localReady?'尚无可用的本机模型。断网时仍可检索、复制资料和复算。':
      only?'所有题目都由本机处理，保存时会清除待用的临时密钥。':
      selected?$('local-images').checked?'带图题的原图和转录内容只在本机处理。':'每道文字题先尝试所选 CLI，连接失败后自动切换。':
      !ready?'当前直接使用本机模型。配置在线密钥后可在线作答。':
-     local==='local'?'当前备用接口只支持文字。带图题离线作答需要配套模型或支持图片的本机 Ollama。':
+     local==='local'?(state.ocr?'本机兼容接口按输入框中的题干和图中信息作答。':'本机兼容接口仅支持文字，请先安装 OCR。'):
      '在线连接失败时自动使用本机模型。下一道题会重新尝试在线服务。';
    feedback(only?'仅使用本机服务。':'点「检索」将同时查找资料和生成答案。使用在线服务时会提交题目和相关摘录，可能产生费用。')
  }
@@ -118,7 +119,7 @@
  function showLocal(){
    if(local)drafts[local]={model:$('local-name').value,thinking:$('local-level').value,endpoint:$('endpoint').value};
    local=$('offline').value;
-   const pack=local==='portable';
+   const pack=['portable','qwen4b'].includes(local);
    $('local-fields').hidden=!local;$('url-row').hidden=pack||!local;
    $('endpoint').disabled=pack||!local;$('local-name').disabled=pack||!local;
    $('local-name').required=!!local&&!pack;
@@ -128,7 +129,9 @@
      fill('local-level',levels,choice.thinking);$('local-level').disabled=levels.length===1;
      $('endpoint').value=choice.endpoint
    }
-   $('local-note').textContent=notes[local];showState()
+   $('local-note').textContent=notes[local];
+   $('ocr-state').textContent=state.ocr?'本机 OCR 已就绪。贴图后可直接改题干和接线，提交时支持读图的在线模型会收到原图和文字。':'本机 OCR 未安装。请安装项目依赖后重启服务。';
+   showState()
  }
  function back(){
    if(location.hash==='#from-library'){
@@ -171,7 +174,7 @@
      state=await modelProfile.read();
      const choices=codes=>codes.map(code=>[code,labels[code]]);
      const services=choices(state.local);
-     if(!state.providers.portable)services.unshift(['','暂未接入本机模型']);
+     if(!state.providers.portable&&!state.providers.qwen4b)services.unshift(['','暂未接入本机模型']);
      fill('cloud',choices(state.online),state.cloudCode);fill('offline',services,state.localCode);
      $(state.localOnly?'local-only':'auto').checked=true;
      $('local-images').checked=state.localImages;

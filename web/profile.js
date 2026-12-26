@@ -20,22 +20,24 @@ const modelProfile=(()=>{
      provider:code,
      model:spec.models.length&&!spec.models.includes(model)?spec.models[0]:model,
      thinking:Object.hasOwn(spec.levels,pref?.thinking)?pref.thinking:Object.keys(spec.levels)[0],
-     endpoint:spec.key||code==='portable'?'':pref?.endpoint||spec.url
+     endpoint:spec.key||['portable','qwen4b'].includes(code)?'':pref?.endpoint||spec.url
    }
  }
- function resolve({providers,temporary,reuse_key,cli={},can_persist=true},saved){
+ function resolve({providers,temporary,reuse_key,cli={},can_persist=true,ocr=false},saved){
    const online=['deepseek','openai','anthropic'].filter(code=>providers[code]);
-   const local=['portable','ollama','local'].filter(code=>providers[code]);
+   const local=['qwen4b','portable','ollama','local'].filter(code=>providers[code]);
    const get=code=>options(code,providers[code],saved.profiles?.[code]);
    const cloudCode=[saved.cloud,saved.active,temporary].find(code=>online.includes(code))
        ||online.find(code=>providers[code].configured)||online[0];
-   const localCode=saved.offline===''&&!providers.portable?'':[saved.offline,saved.active].find(code=>local.includes(code))
-       ||local.find(code=>get(code).model)||'';
+   const previous=[saved.offline,saved.active].find(code=>local.includes(code));
+   const migrate=providers.qwen4b&&saved.localVersion!==2&&
+     (!previous||previous==='portable'||(previous==='ollama'&&/^qwen3-vl(?:[:.-]|$)/i.test(get(previous).model)));
+   const localCode=migrate?'qwen4b':saved.offline===''&&!providers.portable&&!providers.qwen4b?'':previous||local.find(code=>get(code).model)||'';
    const cloud=get(cloudCode),offline=localCode?get(localCode):null;
    const useKey=temporary===cloudCode,hasCloud=useKey||providers[cloudCode].configured;
    const localOnly=saved.policy==='local';
    const localImages=saved.localImages===true;
-   const fallbackVision=offline&&['portable','ollama'].includes(localCode)&&offline.model?offline:null;
+   const fallbackVision=offline&&(['portable','ollama'].includes(localCode)||ocr)&&offline.model?offline:null;
    const imageModels=providers[cloudCode].image_models||[];
    const onlineVision=!localOnly&&!localImages&&hasCloud&&imageModels.length>0;
    const selected=Object.hasOwn(cli,saved.cli?.provider)?saved.cli.provider:'none';
@@ -47,15 +49,15 @@ const modelProfile=(()=>{
    }
    const apiBackup=saved.cli?.api_backup!==false;
    const cliActive=!localOnly&&selected!=='none';
-   const cliVision=cliActive&&!localImages&&(selected==='codex'||!!fallbackVision||(apiBackup&&onlineVision));
-   const vision=!!fallbackVision||cliVision||(!cliActive&&onlineVision);
+   const cliVision=cliActive&&!localImages&&(selected==='codex'||cli[selected]?.image==='original'||ocr||!!fallbackVision||(apiBackup&&onlineVision));
+   const vision=ocr||!!fallbackVision||cliVision||(!cliActive&&onlineVision);
    function standard(image,connected){
      if(image){
        if(onlineVision&&connected){
          const model=imageModels.includes(cloud.model)?cloud.model:imageModels[0];
          return {config:{...cloud,model},cloud:true,fallback:fallbackVision,useKey}
        }
-       return {config:fallbackVision,cloud:false,reason:!connected?'当前离线':
+       return {config:fallbackVision||(ocr?{}:null),cloud:false,reason:!connected?'当前离线':
          !localOnly&&!localImages&&hasCloud&&!imageModels.length?'重启知识库后可在线读图':'本机读图'}
      }
      if(!localOnly&&connected&&hasCloud){
@@ -73,7 +75,7 @@ const modelProfile=(()=>{
              useKey:!!backup?.use_temporary,apiFallback:backup,fallback:image?fallbackVision:offline}
    }
    return {providers,temporary,reuse:reuse_key,get,cloudCode,localCode,localOnly,cli,selected,cliProfiles,apiBackup,canPersist:can_persist,
-           online,local,vision,route,localImages,revision:saved.revision}
+           online,local,vision,ocr,route,localImages,revision:saved.revision}
  }
  async function read(){return resolve(await request(),stored())}
  async function save(payload,localOnly,localImages){
@@ -85,7 +87,7 @@ const modelProfile=(()=>{
    }
    profiles[choice.provider]=clean(choice);
    if(choice.fallback)profiles[choice.fallback.provider]=clean(choice.fallback);
-   const saved={policy:localOnly?'local':'auto',cloud:choice.provider,offline:choice.fallback?.provider||'',
+   const saved={policy:localOnly?'local':'auto',localVersion:2,cloud:choice.provider,offline:choice.fallback?.provider||'',
                 profiles,cli:choice.cli,localImages:!!localImages,revision:Date.now()};
    try{localStorage.setItem(storageKey,JSON.stringify(saved))}
    catch{throw Error('浏览器禁止保存设置，请允许此本机页面使用站点存储。')}

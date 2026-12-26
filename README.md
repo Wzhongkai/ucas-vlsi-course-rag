@@ -20,7 +20,7 @@
 
 ## 快速启动
 
-推荐 Python 3.12。已在 Windows x64 和 Python 3.12 上运行验证。先克隆仓库，也可以从 GitHub 下载 ZIP 并进入解压后的目录。
+请使用 Python 3.12。已在 Windows x64 和 Ubuntu x86_64（WSL2）分别建库并运行测试。先克隆仓库，也可以从 GitHub 下载 ZIP 并进入解压后的目录。
 
 ```sh
 git clone https://github.com/Wzhongkai/ucas-vlsi-course-rag.git
@@ -69,8 +69,8 @@ $$
 
 - **Codex CLI / Antigravity CLI（agy）**　在本机完成 `codex login` 或 `agy login`，选择首选 CLI。可检查登录、读取型号、设置思考强度。两套 CLI 各自保存偏好，每题只使用一个首选 CLI。
 - **在线 API**　支持 DeepSeek、OpenAI 和 Anthropic。CLI 关闭时可直接使用 API。CLI 启用后可设置失败时是否尝试 API。
-- **本机处理**　断网时跳过在线服务。可连接本机 Ollama 或兼容接口。没有生成模型时仍可检索、计算和画图。
-- **带图题**　Codex 支持附原图。agy 使用本机 OCR 和图中连接信息。带图题可单独设为仅用本机。请核对识别出的极性、反相标记、上下标和单位。
+- **本机处理**　已安装配套 Qwen3-4B 时优先用它作答，亦可连接本机 Ollama 或兼容接口。无生成模型时也能离线识字、提取电路信息、检索、复算和画图。
+- **带图题**　粘贴截图或点图片图标。程序在本机用 [RapidOCR](https://pypi.org/project/rapidocr-onnxruntime/1.4.4/) 识字，用 OpenCV 读取连线，把两部分放进同一个输入框。核对后可直接改字或改接线。点 **检索** 才按设置把图片和当前题面一起交给能看图的 CLI 或 API。选 **带图题仅用本机** 可禁止整题外发。
 
 CLI 默认关闭。选择在线服务后，相应题目和检索摘录会交给所选服务。需要完全离线时请选 **仅用本机**。HTTP 请求格式、备用顺序及图片处理详见 [CLI 接入说明](CLI.md)。
 
@@ -85,6 +85,34 @@ CLI 默认关闭。选择在线服务后，相应题目和检索摘录会交给�
 
 导入前请关闭当前目录中的服务。导入器只读取三个课程数据库和两个检索模型文件，不复制密钥。目标目录中已有私人库时会停止，避免误覆盖。Windows 上可使用当前用户的 DPAPI 加密保存在线 API 密钥，其他系统可用环境变量或临时密钥。
 
+## 电路图转文字
+
+安装依赖后就能单独读图，无需先建库或下载 Qwen3-VL。Windows 用户也可以把一张截图拖到 **电路图转文字.cmd**，输出保存在原图旁，已有文件会保留。
+
+~~~sh
+python read_circuit.py "题图.png"
+python read_circuit.py "题图.png" --input
+python read_circuit.py "题图.png" --json -o "识别记录.json"
+~~~
+
+可识别部分竖直 MOS 符号构成的互补静态门、双传输门选择器、门链及分支、寄存器反馈、锁存器、总线和一阶 RC。单级静态 CMOS 会分离沟道、追踪导线连通分量，枚举串并联通路并检查上下拉互补性。图像识别有局限，真值表验证只对提取出的网络成立。请逐题裁剪并核对反相横线、栅泡、交点、上下标和单位。结构不完整时建议在输入框补充连接。
+
+## 可选的本机 Qwen3-4B
+
+若已有本机服务，直接在设置页选择 Ollama 并填写已下载的模型名，例如 `qwen3:4b`。使用本项目的内置 4B 参数绑定器时，请准备可信的 llama-server 可执行文件，并在启动知识库的终端设置环境变量。
+
+| 变量 | 含义 |
+| --- | --- |
+| VLSI_LLAMA_SERVER | 自行安装的 llama-server 绝对路径。Windows 便携包可用已校验的配套运行器，无需此变量 |
+| VLSI_4B_DIR | 权重目录，默认是仓库同级的 VLSI推理模型，也可以指定任意有写权限的目录 |
+
+~~~sh
+python src/setup_4b.py --from-file "/path/to/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+python run.py --open
+~~~
+
+省去 `--from-file` 时，安装器尝试复用同名同校验值的本机文件，否则从 Hugging Face 下载约 2.5 GB。运行器和权重无需提交到仓库。Qwen3-4B 处理经确认的文字与连接信息，程序负责计算和复核。Qwen3-VL 只作为可手动选择的额外视觉模型。
+
 ## 运行检查
 
 先完成建库。下列检查使用模拟的模型响应和本地计算，不消耗在线账号额度。
@@ -92,16 +120,18 @@ CLI 默认关闭。选择在线服务后，相应题目和检索摘录会交给�
 ```sh
 python tests/test_cli_bridge.py
 python tests/test_cli_routes.py
+python tests/test_ocr.py
 python tests/review_suite.py --recursive --report data/review_results.json
 ```
 
-96 道回归题覆盖确定性计算、表达式画图、选项匹配、条件不足和多步反求。结果反映的是这些已测用例的程序行为，不能直接推算模型答新题的正确率。
+读图测试会现场绘图，改变引脚名、导通极性、串并联拓扑、字号与线宽，检查断线和标注缺失时能否停止推断。可在未建库时单独运行。其余 96 道回归题覆盖确定性计算、表达式画图、选项匹配、条件不足和多步反求。结果反映的是这些已测用例的程序行为，不能直接推算模型答新题的正确率。
 
 已安装 Node.js 时，可附加运行网页测试。
 
 ```sh
 node tests/test_cli_profile.js
 node tests/test_image_routes.js
+node tests/test_ocr_input.js
 node tests/test_markdown.js
 node tests/test_circuit.js
 ```

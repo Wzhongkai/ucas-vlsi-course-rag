@@ -8,6 +8,7 @@ import urllib.request as web
 import base64
 import keystore
 import portable
+import planner4b
 from dialogue import converse,Computed
 
 # key 为环境变量名。云端服务固定目标地址，本地地址只允许回环 HTTP。
@@ -31,6 +32,8 @@ PROVIDERS = {
                       levels={'high':'自适应 · 高','medium':'自适应 · 中','low':'自适应 · 低','off':'关闭'}),
 }
 
+if planner4b.available():
+    PROVIDERS['qwen4b']=dict(name='本机 · Qwen3-4B',models=[planner4b.NAME],levels={'default':'Instruct · 直接作答'})
 if portable.available():
     PROVIDERS['portable']=dict(name='离线视觉 · Qwen3-VL',models=[portable.NAME],levels={'default':'Instruct · 直接作答'})
 
@@ -144,7 +147,7 @@ def _parse(code, result):
 
 def validate_images(provider,images,allow_cloud_image=False):
     if images is None or images==[]:return []
-    if provider not in ('ollama','portable') and not (provider in IMAGE_MODELS and allow_cloud_image is True):
+    if provider not in ('ollama','portable','qwen4b') and not (provider in IMAGE_MODELS and allow_cloud_image is True):
         raise ValueError('未启用在线读图或所选模型不支持题图。')
     if not isinstance(images,list) or len(images)!=1 or not isinstance(images[0],str) or len(images[0])>4194304:
         raise ValueError('每次仅支持一张不超过 3 MiB 的 PNG 或 JPEG 截图。')
@@ -239,6 +242,8 @@ def model_options(provider, model, thinking=None, endpoint=''):
     if spec.get('key'):
         if endpoint or model not in spec['models']:
             raise ValueError('请选择列表内的云端模型，云端地址不可修改。')
+    elif provider=='qwen4b':
+        if endpoint or model!=planner4b.NAME:raise ValueError('4B 的地址与模型由本机管理。')
     elif provider=='portable':
         if endpoint or model!=portable.NAME:raise ValueError('离线视觉包的地址与模型由本机管理。')
     else:
@@ -264,6 +269,9 @@ def generate(messages, provider='local', model='', thinking=None, endpoint='', a
     if images and provider in IMAGE_MODELS and model not in IMAGE_MODELS[provider]:
         model=IMAGE_MODELS[provider][0]
     system, question = (m['content'] for m in messages)
+    if provider=='qwen4b':
+        if api_key or images:raise ValueError('4B 只接收本机提取并核对的文字，不接收密钥或图片。')
+        return dict(answer=planner4b.answer(system,question),provider=provider,model=model,thinking=thinking)
     headers = {}
     limit = 16384 if thinking=='off' else 32768
     secret = ''
@@ -339,7 +347,7 @@ def generate(messages, provider='local', model='', thinking=None, endpoint='', a
 
 def local_options(raw):
     """备用配置只接受本机模型参数，不继承云端凭证、地址或推理选项。"""
-    if not isinstance(raw,dict) or raw.get('provider') not in ('portable','ollama','local'):
+    if not isinstance(raw,dict) or raw.get('provider') not in ('qwen4b','portable','ollama','local'):
         raise ValueError('备用模型必须在本机运行。')
     if set(raw)-{'provider','model','thinking','endpoint'}:
         raise ValueError('备用配置仅接受服务、模型、思考模式及本机地址。')
