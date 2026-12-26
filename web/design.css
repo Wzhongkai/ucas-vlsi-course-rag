@@ -48,3 +48,46 @@ dialog{color:inherit;border:none;border-radius:16px;box-shadow:0 20px 80px #1124
  article{padding:14px 16px;min-height:0}
 }
 @media print{.textblock .math-line .katex-display,.derivation .tablewrap{overflow:visible;max-height:none}.math-line{break-inside:avoid}}
+
+#chapters .book-tab {height:auto;min-height:39px;white-space:normal;line-height:1.4}
+#chapters .book-tab span {min-width:0;overflow-wrap:anywhere;text-align:left}
+#reader details .textblock {overflow-wrap:anywhere}
+
+/* 右侧正文决定结果区高度。目录、检索框和缩略图不占用阅读高度。 */
+@media screen {
+ main.library-page {height:auto;max-width:2200px;align-items:flex-start}
+ .library-page aside {position:sticky;top:0;max-height:100vh;max-height:100dvh}
+ .library-page .desk {flex:none;min-width:0;overflow:clip}
+ .library-page .list-title {flex:none;gap:8px}
+ .library-page .list-title span {flex:none}
+ .library-page #hits {min-height:0}
+ #reader {
+   min-height:min(15rem,48vh);
+   max-height:96vh;max-height:96dvh;
+   overflow:auto;scroll-padding-block:1rem;
+ }
+ #reader:focus-visible {outline:2px solid var(--green);outline-offset:-3px}
+}
+@media screen and (min-width:831px) {
+ .library-page .list {contain:size;flex:none;width:clamp(13rem,25%,22rem);min-width:0;max-width:none}
+ .library-page #hits {flex:1 1 auto}
+ #reader {padding:clamp(16px,1.7vw,30px) clamp(18px,2vw,36px)}
+}
+@media screen and (min-width:931px) and (max-width:1100px) {
+ .library-page aside {display:none}
+ .library-page .mobile {display:flex;gap:8px;margin-bottom:10px}
+ .library-page .mobile select {min-width:0;font-size:13px;padding:4px 8px}
+}
+@media screen and (max-width:830px) {
+ .library-page .list {flex:none;min-height:0}
+ .library-page #hits {max-height:7.5rem;overflow:auto}
+ .library-page .result {overflow-wrap:anywhere}
+ .library-page .result small {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .library-page .result span {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+ .library-page .bundle-heading {display:none}
+ #reader {flex:none;width:100%;min-height:min(12rem,45vh)}
+}
+@media print {
+ main.library-page,.library-page .desk,#reader {display:block;height:auto;max-height:none;overflow:visible}
+ .library-page aside,.library-page .head,.library-page .list {display:none}
+}

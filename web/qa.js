@@ -698,7 +698,7 @@ async function requestModelAnswer(body,photoOnly,catalog,basis){
      for(const item of refs){
        const r=byId[item.id];
        const title='['+r.id+'] '+item.title+' · '+item.source;
-       links.append(data.study?button(title,()=>select(r),'related'):link(title,'/pdf/'+r.chapter+'#page='+r.p1))
+       links.append(data.study||r.kind==='textbook'?button(title,()=>select(r),'related'):link(title,'/pdf/'+r.chapter+'#page='+r.p1))
      }
      job.book.append(links)
    }

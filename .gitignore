@@ -6,6 +6,12 @@
 /VLSI推理模型/
 /private/
 /imports/
+book_cache/
+textbook-cache/
+*.json.gz
+*.traineddata
+books-private.json
+textbooks.local.json
 /samples/private/
 *.sqlite
 *.sqlite3

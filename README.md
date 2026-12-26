@@ -14,6 +14,7 @@
 | “已知四级反相器链延时，求末端负载的动态功耗。” | 从功耗反推所需的负载电容，再根据延时求扇出，逐步写出公式和单位 |
 | `Y=!(A+B&C)` | 绘制互补 CMOS 上拉和下拉网络，枚举输入验证逻辑等价性 |
 | 题目截图或电路图 | 在可用的读图路径上提取文字、标注和连线，再检索与计算 |
+| 自有 PDF 教材 | 提取文字层和扫描页，建立本地向量与关键词索引，按书名和页码定位原页 |
 | 带选项的计算题 | 先根据题干计算，再按原单位匹配选项。条件冲突或结果不唯一时提示核对 |
 
 公开笔记版包含 **143 条专题推导、62 道例题、67 条补充推理**。67 条公式可按 **252 个方向** 正算或反求。检索与计算可独立在本机运行。网页支持 Markdown、LaTeX、SVG 电路图和真值表。
@@ -83,7 +84,19 @@ CLI 默认关闭。选择在线服务后，相应题目和检索摘录会交给�
 | 匹配版本的 BGE 模型和分词器 | `python run.py --encoder-from "本机的 model 目录"` |
 | 授权使用的 VLSI 知识库完整版 | `python run.py --import-local "已解压的 VLSI知识库 目录"` |
 
-导入前请关闭当前目录中的服务。导入器只读取三个课程数据库和两个检索模型文件，不复制密钥。目标目录中已有私人库时会停止，避免误覆盖。Windows 上可使用当前用户的 DPAPI 加密保存在线 API 密钥，其他系统可用环境变量或临时密钥。
+导入前请关闭当前目录中的服务。导入器读取三个课程数据库和两个检索模型文件。如果来源还包含教材库，会一并校验和导入。它不会复制密钥，也不会覆盖已有的私人库。Windows 上可使用当前用户的 DPAPI 加密保存在线 API 密钥，其他系统可用环境变量或临时密钥。
+
+### 导入本机 PDF
+
+把有权使用的 PDF 放到本机的 imports 文件夹，完成上述建库后运行以下命令。Windows 下也可以把该文件夹拖到“导入教材.cmd”上。
+
+~~~sh
+python import_textbooks.py "imports"
+~~~
+
+重新启动服务后，在左侧选“参考教材”或指定书名。可用中文查找英文技术术语，也能输入 PDF 页码或书页定位。解题依据可直接打开对应原页。阅读区跟随正文自动增高，长文最高占当前窗口高度的 96%。小屏幕会把资料列表移到正文上方。
+
+完整的 PDF、文字与索引保存在本机。选择在线作答时，检索摘录可能发给所选服务。教材、清单、数据库和缓存请勿提交到仓库。[教材说明](TEXTBOOKS.md) 包含离线 OCR、重建方式与别名配置。
 
 ## 电路图转文字
 
@@ -121,6 +134,7 @@ python run.py --open
 python tests/test_cli_bridge.py
 python tests/test_cli_routes.py
 python tests/test_ocr.py
+python tests/test_textbooks.py
 python tests/review_suite.py --recursive --report data/review_results.json
 ```
 
@@ -143,6 +157,7 @@ node tests/test_circuit.js
 | [run.py](run.py) | 环境准备、模型校验、索引构建与服务启动 |
 | [notes](notes/) | 自编知识卡、术语和解题方法 |
 | [pipeline.py](src/pipeline.py) | 题面整理、混合检索、计算与答案编排 |
+| [import_textbooks.py](import_textbooks.py) 和 [textbooks.py](src/textbooks.py) | 逐页提取、断点续传、本地向量库和按页引用 |
 | [backsolve.py](src/backsolve.py) 和 [compound.py](src/compound.py) | 公式反求、参数依赖与综合题求解 |
 | [cli_bridge.py](src/cli_bridge.py) 和 [cli_routes.py](src/cli_routes.py) | 两套 CLI 协议与失败回退 |
 | [web](web/) | 检索页面、设置、公式排版和电路绘制 |

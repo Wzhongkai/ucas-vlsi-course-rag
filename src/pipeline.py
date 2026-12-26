@@ -75,7 +75,8 @@ def run(lib,a,ocr='',figure='',topology=None):
     if not isinstance(raw,str) or len(raw)>5000:raise ValueError('请提供一道题的文字')
     blind=bool(a.get('exclude_homework'))
     part=0;topic=None;parts=[];same=None
-    if not photo and not blind and not a.get('material'):
+    book_query=lib.shelf.scope(raw,int(a.get('chapter',0)),a.get('kind',''))[0]
+    if not photo and not blind and not book_query and not a.get('material'):
         exact=teacher.numbered(raw)
         if not exact:
             clean=lambda t:re.sub(r'\s+','',t)
@@ -183,7 +184,7 @@ def run(lib,a,ocr='',figure='',topology=None):
         evidence+=[method['conditions'],method['steps'],'$$'+method['formula']+'$$']
         evidence+=['补充推导　'+x['reason']+' '+x['guard'] for x in notes[:3]]
     else:
-        trace.update(title='课件检索',method='',steps='',formula='',conditions='',notes=[],ref='',formula_ids=[])
+        trace.update(title='教材检索' if book_query else '课件检索',method='',steps='',formula='',conditions='',notes=[],ref='',formula_ids=[])
     if parts:evidence+=['作业原题的课程依据\n'+teacher.answer(parts)]
     if diagram:evidence.append(diagram['steps'])
     if images:evidence.append('可按需要在对应小问插入这些 Markdown 图片，禁止编造链接。\n'+markdown_images(images,''))

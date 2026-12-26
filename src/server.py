@@ -1,4 +1,4 @@
-from search import Library,read_db,BASE,NAMES,KINDS,schema,solve,photo_prompt,PHOTO_PROMPT
+from search import Library,read_db,BASE,schema,solve,photo_prompt,PHOTO_PROMPT
 from providers import catalog,answer_model,model_options,local_options,checked_key,PROVIDERS,transcribe_image,validate_images,IMAGE_MODELS
 from cmos_image import read_mux,guidance,verify_output,format_output
 from ask import enrich,checked_answer
@@ -103,14 +103,58 @@ def asset(k):
         row=con.execute('select blob from assets where key=?',(k,)).fetchone()
         if row is None:raise KeyError('无此资料')
         return row[0]
+@lru_cache(maxsize=1)
+def book_pdf(shelf,c):
+    with shelf.pdf(c) as stream:return stream.read()
+
 @lru_cache(maxsize=16)
-def render(c,p):
-    with LOCK, pymupdf.open(stream=asset('pdf'+str(c)),filetype='pdf') as pdf:
+def render(c,p,shelf=None):
+    if shelf and (c not in shelf.books or not 1<=p<=shelf.books[c]['pages']):raise KeyError('页码越界')
+    with LOCK, pymupdf.open(stream=book_pdf(shelf,c) if shelf else asset('pdf'+str(c)),filetype='pdf') as pdf:
         if p<1 or p>len(pdf):raise KeyError('页码越界')
         page=pdf[p-1];s=min(2.7,1560/page.rect.width)
+        if shelf:s=min(1600/page.rect.width,2200/page.rect.height)
         return page.get_pixmap(matrix=pymupdf.Matrix(s,s),alpha=False).tobytes('png')
+
+def pdf_range(header,total):
+    """浏览器只请求一段时，直接从 SQLite BLOB 定位读取。"""
+    if not header:return 0,total-1
+    m=re.fullmatch(r'bytes=(\d*)-(\d*)',header.strip())
+    if not m or not (m[1] or m[2]):return None
+    if not m[1]:
+        start=max(0,total-int(m[2]));end=total-1
+    else:
+        start=int(m[1]);end=min(total-1,int(m[2])) if m[2] else total-1
+    return (start,end) if 0<=start<=end<total else None
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):pass
+    def send_book(self,ch):
+        with self.server.lib.shelf.pdf(ch) as fp:
+            size=len(fp)
+            header=self.headers.get('Range')
+            span=pdf_range(header,size)
+            if span is None:
+                self.send_response(416)
+                self.send_header('Content-Range',f'bytes */{size}')
+                self.send_header('Content-Length','0')
+                self.end_headers()
+                return
+            a,b=span
+            self.send_response(206 if header else 200)
+            self.send_header('Content-Type','application/pdf')
+            self.send_header('Content-Length',str(b-a+1))
+            self.send_header('Accept-Ranges','bytes')
+            self.send_header('Cache-Control','private, no-store')
+            self.send_header('Referrer-Policy','no-referrer')
+            self.send_header('X-Content-Type-Options','nosniff')
+            if header:self.send_header('Content-Range',f'bytes {a}-{b}/{size}')
+            self.end_headers()
+            fp.seek(a)
+            while fp.tell()<=b:
+                chunk=fp.read(min(256*1024,b-fp.tell()+1))
+                if not chunk:break
+                self.wfile.write(chunk)
     def token(self):
         cookies=SimpleCookie()
         try:cookies.load(self.headers.get('Cookie',''))
@@ -354,7 +398,7 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/ocr':
                 if not post:raise ValueError('请通过 POST 提交题图。')
                 return self.send(image_only(a))
-            if path=='/api/health':return self.send(dict(service='vlsi-offline',auto_tools=True,rag_pipeline=True,ocr=picture_text.available(),qwen4b='qwen4b' in PROVIDERS,cli_providers=list(cli_bridge.NAMES),solutions=len(lib.book.parts),entries=len(lib.rows),dim=lib.matrix.shape[1],counts=lib.counts,pages=lib.lengths))
+            if path=='/api/health':return self.send(dict(service='vlsi-offline',auto_tools=True,rag_pipeline=True,ocr=picture_text.available(),qwen4b='qwen4b' in PROVIDERS,cli_providers=list(cli_bridge.NAMES),solutions=len(lib.book.parts),entries=len(lib.catalog),dim=lib.matrix.shape[1],counts=lib.counts,pages=lib.lengths,textbooks=list(lib.shelf.books.values())))
             if getattr(lib,'study',False) and (path in ('/solutions.pdf','/homework','/homework.html') or path.startswith('/solution/')):
                 return self.send({'error':'公开笔记版不含作业原卷。'},status=404)
             if path=='/solutions.pdf' and not post:return self.send(teacher.asset('pdf'),'application/pdf')
@@ -362,8 +406,8 @@ class Handler(BaseHTTPRequestHandler):
             if not post and (fig:=re.fullmatch(r'/solution/(\d{1,2}-[1-4])\.png',path)):
                 return self.send(teacher.asset(fig[1]),'image/png')
             if path=='/api/catalog':
-                return self.send(dict(names=NAMES,kinds=KINDS,counts=lib.counts,pages=lib.lengths,tools=schema(),image_reader=True,model_answers=True,rag_pipeline=True,study=getattr(lib,'study',False),
-                    entries=[{k:r[k] for k in ('id','chapter','title','type','kind','ref','p1','p2','tool')} for r in lib.rows]))
+                return self.send(dict(names=lib.chapters,kinds=lib.kinds,counts=lib.counts,pages=lib.lengths,textbooks=list(lib.shelf.books.values()),tools=schema(),image_reader=True,model_answers=True,rag_pipeline=True,study=getattr(lib,'study',False),
+                    entries=[{k:r[k] for k in ('id','chapter','title','type','kind','ref','p1','p2','tool')} for r in lib.catalog]))
             if path=='/api/tools':return self.send(schema())
             if path in ('/api/knowledge','/api/formula','/api/calculate','/api/derive','/api/pipeline','/api/symbols') or (post and path=='/api/answer' and (a.get('pipeline') is True or a.get('provider')=='qwen4b' or cli_bridge.is_cli(a.get('provider')))):
                 import pipeline,formula_tools,exam_models,planner4b
@@ -528,9 +572,12 @@ class Handler(BaseHTTPRequestHandler):
                     if session.trace:reply['tool_trace']=session.trace
                     return self.send(dict(reply,references=packet['references'],tools=packet['tools']))
                 return self.send({'query':q,'results':lib.search(**opts)})
-            m=re.fullmatch(r'/page/(\d{1,2})/(\d{1,3})\.png',path)
-            if m:return self.send(render(int(m[1]),int(m[2])),'image/png')
+            m=re.fullmatch(r'/page/(\d{1,2})/(\d{1,4})\.png',path)
+            if m:
+                ch=int(m[1])
+                return self.send(render(ch,int(m[2]),lib.shelf if ch in lib.shelf.books else None),'image/png')
             m=re.fullmatch('/pdf/([0-9]{1,2})',path)
+            if m and int(m[1]) in lib.shelf.books:return self.send_book(int(m[1]))
             if m:return self.send(asset('pdf'+m[1]),'application/pdf')
             m=re.fullmatch(r'/fig/([0-2])\.svg',path)
             if m:return self.send(asset('fig'+m[1]),'image/svg+xml')

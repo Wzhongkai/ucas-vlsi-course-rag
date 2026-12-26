@@ -1,17 +1,23 @@
 'use strict';
 let data,byId,chapter=0,kind='',results=[],chosen=null,request=0,serial=0,activeQuery='',toastTimer;
+function bookAt(c){return data.textbooks?.find(book=>book.chapter===+c)}
+function bookEntry(c,p){return byId['B'+String(c).padStart(2,'0')+'-'+String(p).padStart(4,'0')]}
 function makeMenus(){
  $('chapters').replaceChildren();$('categories').replaceChildren();$('ch').replaceChildren();$('kind').replaceChildren(option('全部类型',''));
  data.names.forEach((name,i)=>{
-   const label=i?name:'全部课程';
+   const book=bookAt(i);
+   const label=i?name:data.textbooks?.length?'全部资料':'全部课程';
+   if(book&&book===data.textbooks[0])$('chapters').append(el('div','参考教材','overline second'));
    const b=button('',()=>filter(i,kind),chapter===i?'on':'');
-   const count=data.study?data.entries.filter(r=>!i||r.chapter===i).length:i?data.pages[i]:data.counts.page;
-   add(b,el('em',i?String(i).padStart(2,'0'):'∑'),el('span',label),el('b',count));
-   $('chapters').append(b);$('ch').append(option((i?i+'  ':'')+label,i))
+   const count=!i?data.entries.length:data.study?data.entries.filter(r=>r.chapter===i).length:data.pages[i];
+   if(book){b.title=[book.title,book.author,book.pages+' 页'].filter(Boolean).join(' · ');b.classList.add('book-tab')}
+   add(b,el('em',book?'书':i?String(i).padStart(2,'0'):'∑'),el('span',book?label.replace(/（第\d+版）$/,''):label),el('b',count));
+   $('chapters').append(b);$('ch').append(option(book?'教材　'+label:(i?i+'  ':'')+label,i))
  });
  for(const [k,name] of Object.entries(data.kinds)){
    if(($('blind').checked&&k==='homework')||(data.study&&!data.counts[k]))continue;
-   const count=data.entries.filter(r=>r.kind===k&&(!chapter||r.chapter===chapter)).length;
+   const scope=bookAt(chapter)&&k!=='textbook'||!bookAt(chapter)&&k==='textbook'?0:chapter;
+   const count=data.entries.filter(r=>r.kind===k&&(!scope||r.chapter===scope)).length;
    const b=button(name,()=>filter(chapter,kind===k?'':k),kind===k?'on':'');b.append(el('b',count));
    $('categories').append(b);$('kind').append(option(name+'  '+count,k))
  }
@@ -20,14 +26,21 @@ function makeMenus(){
 function setQuery(q){
  $('query').value=q;$('query').dispatchEvent(new CustomEvent('input',{detail:{replaceQuestion:true}}))
 }
-function filter(c,k){chapter=c;kind=k;setQuery('');makeMenus();search()}
+function filter(c,k){
+ const oldBook=bookAt(chapter),newBook=bookAt(c),changed=chapter!==c;
+ if(changed&&k==='textbook'&&!newBook)k='';
+ if(changed&&newBook&&k!=='textbook')k='';
+ if(!changed&&((newBook&&k&&k!=='textbook')||(!newBook&&k==='textbook')))c=0;
+ const keep=oldBook||newBook||k==='textbook'||kind==='textbook';
+ chapter=c;kind=k;if(!keep)setQuery('');makeMenus();search()
+}
 $('ch').onchange=()=>filter(+$('ch').value,kind);$('kind').onchange=()=>filter(chapter,$('kind').value)
 function runQuery(q){chapter=0;kind='';makeMenus();setQuery(q);search()}
 $('mode').onchange=()=>search();
 $('blind').onchange=()=>{if(kind==='homework')kind='';makeMenus();search()};
 document.addEventListener('keydown',e=>{if(e.key==='/'&&!e.isComposing&&!$('modal').open&&!e.target.matches('input,textarea,select')){e.preventDefault();$('query').focus();$('query').select()}});
 function filtered(){return data.entries.filter(r=>(!$('blind').checked||r.kind!=='homework')&&(!kind||r.kind===kind)&&(!chapter||chapter===r.chapter)).sort((a,b)=>{
-  const seq=['method','homework','example','guide','page'];return seq.indexOf(a.kind)-seq.indexOf(b.kind)||(a.kind==='homework'?a.id.localeCompare(b.id):a.chapter-b.chapter||a.p1-b.p1)
+  const seq=['method','homework','example','guide','page','textbook'];return seq.indexOf(a.kind)-seq.indexOf(b.kind)||(a.kind==='homework'?a.id.localeCompare(b.id):a.chapter-b.chapter||a.p1-b.p1)
 })}
 const records=[];
 let currentRecord=null;
@@ -44,9 +57,9 @@ function showMatches(rows){
  $('total').textContent=results.length+' 条资料';
  if(currentRecord&&rows.length)$('matches').append(el('div','匹配资料','bundle-heading'));
  for(const r of rows){
-   const bt=button('',()=>select(r),'result');bt.dataset.id=r.id;
+   const bt=button('',()=>select(r),'result');bt.dataset.id=r.id;bt.title=r.title;
    const match=r.match||((r.subquestions||[]).length?'第 '+r.subquestions.join('、')+' 问':'');
-   const source=data.study?data.names[r.chapter]:r.chapter+' 讲 · P'+r.p1;
+   const source=r.kind==='textbook'?data.names[r.chapter]+' · P'+r.p1:data.study?data.names[r.chapter]:r.chapter+' 讲 · P'+r.p1;
    add(bt,el('small',r.type+'　'+source+(match?' · '+match:'')),el('span',r.title));$('matches').append(bt)
  }
 }
@@ -76,6 +89,7 @@ function pagePane(row){
  const sources=row.sources;
  function show(index,p){
     const f=sources[index],c=f.chapter,imgurl=c!=null?'/page/'+c+'/'+p+'.png':f.image;
+    if(row.kind==='textbook'&&p!==row.p1&&bookEntry(c,p))return select(bookEntry(c,p));
     const page=byId['P'+String(c).padStart(2,'0')+'-'+String(p).padStart(3,'0')];
     const title=page?page.title:c===0?'作业原题 · P'+p:f.label;
     Array.from(tabs.children).forEach((n,j)=>n.className=j===index?'on':'');
@@ -91,7 +105,7 @@ function pagePane(row){
     const zoom=button('',()=>large(c,p,imgurl,title),'pageview');zoom.setAttribute('aria-label','放大 '+title);zoom.title='放大查看';zoom.append(im);
     add(viewer,bar,zoom)
  }
- sources.forEach((f,i)=>tabs.append(button(i===0?'课件 P'+row.p1+(row.p2===row.p1?'':'–'+row.p2):f.label,()=>show(i,f.page))));
+ if(row.kind!=='textbook')sources.forEach((f,i)=>tabs.append(button(i===0?'课件 P'+row.p1+(row.p2===row.p1?'':'–'+row.p2):f.label,()=>show(i,f.page))));
  const idx=row.id.startsWith('Q16')&&row.id!=='Q16c'?sources.length-(row.id==='Q16b'?2:1):row.kind==='homework'?1:0;
  show(idx,sources[idx].page);return box
 }
@@ -99,7 +113,7 @@ function large(c,p,url,title){
  const box=modal(title,true);let img=el('img',null,'figbig');img.alt=title;img.src=url;
  if(c!=null){
    let bar=el('div',null,'pagebar');
-   function shift(x){const r=byId['P'+String(c).padStart(2,'0')+'-'+String(x).padStart(3,'0')];large(c,x,'/page/'+c+'/'+x+'.png',r?r.title:'作业原题 P'+x)}
+   function shift(x){const r=byId['P'+String(c).padStart(2,'0')+'-'+String(x).padStart(3,'0')];large(c,x,'/page/'+c+'/'+x+'.png',bookAt(c)?data.names[c]+' · PDF P'+x:r?r.title:'作业原题 P'+x)}
    const prev=button('上一页',()=>shift(p-1)),next=button('下一页',()=>shift(p+1));prev.disabled=p===1;next.disabled=p===data.pages[c];
    add(bar,prev,el('span',p+' / '+data.pages[c]),next,link('原尺寸 ↗',url));box.append(bar)
  }
@@ -108,7 +122,7 @@ function large(c,p,url,title){
 async function select(r){
  const t=++serial;
  document.querySelectorAll('.result').forEach(n=>n.classList.toggle('active',n.dataset.id===r.id));
- const full=r.body&&r.kind!=='example'?r:await api('item',{id:r.id});if(t!==serial)return;chosen=full;
+ const full=r.body&&!r.excerpt&&r.kind!=='example'?r:await api('item',{id:r.id});if(t!==serial)return;chosen=full;
  const a=$('reader');a.replaceChildren();a.scrollTop=0;
  const top=el('div',null,'item-top');
  if(currentRecord){
@@ -122,13 +136,18 @@ async function select(r){
  else if(full.latex)a.append(calculation(full));
  else if(full.question){
    add(a,el('p',full.question,'lead'),el('h2','推导与方法'),richText(full.details.how),el('h2','结果与例子'),richText(full.details.example),add(el('div',null,'check'),el('b','核对'),full.details.check))
- }else if(full.kind!=='page')a.append(richText(full.body));
+ }else if(full.kind!=='page'&&full.kind!=='textbook')a.append(richText(full.body));
  const act=el('div',null,'actions');
  if(full.tool&&(!full.solution||Object.keys(full.params||{}).length))act.append(button('代入参数复算',()=>toolbox(full.tool,full.params),'solid'));
  act.append(button('复制条目',e=>copy('['+full.id+'] '+full.source+'\n'+full.title+'\n'+(full.latex||full.body),e.currentTarget)));
  if(full.kind==='page')act.append(button('查相关讲解',()=>{chapter=full.chapter;kind='method';makeMenus();setQuery(full.title);search()}));
- if(full.kind!=='page')act.append(button('查同类题',()=>runQuery(full.title)));
+ if(full.kind!=='page'&&full.kind!=='textbook')act.append(button('查同类题',()=>runQuery(full.title)));
  a.append(act);
+ if(full.kind==='textbook'){
+   const b=el('details');
+   const name=full.method==='text'?'查看提取文字':'查看 OCR 文字，公式与接线请核对原页';
+   b.append(el('summary',name),el('p',full.body||'本页没有可提取的文字。','textblock'));a.append(b)
+ }
  if(full.sources?.length)a.append(pagePane(full));
  if(full.kind==='page'){
    const b=el('details');b.append(el('summary','查看可提取文字，公式与接线以原图为准'),el('p',full.body,'textblock'));a.append(b)

@@ -62,7 +62,8 @@ def metadata(path):
         if con.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
             raise ValueError(path.name + ' 数据损坏。')
         meta = dict(con.execute('SELECT key,value FROM meta'))
-    if meta.get(INDEXES[path.name]) != FINGERPRINT:
+    field = 'fingerprint' if path.name == 'textbooks.sqlite3' else INDEXES[path.name]
+    if meta.get(field) != FINGERPRINT:
         raise ValueError(path.name + ' 的向量模型不匹配。')
     return meta
 
@@ -72,7 +73,7 @@ def replace_indexes(files):
     data = ROOT / 'data'
     for name in files:
         if (data / name).is_file():
-            if name == 'solutions.sqlite3' or (data / 'solutions.sqlite3').exists():
+            if name in ('solutions.sqlite3', 'textbooks.sqlite3') or (data / 'solutions.sqlite3').exists():
                 raise ValueError('目录中已有私人库，请用新目录导入。')
     touched = []
     try:
@@ -109,6 +110,13 @@ def import_local(source):
         with closing(sqlite3.connect(files['course_rag.sqlite3'])) as con:
             if con.execute('SELECT count(*) FROM parts').fetchone()[0] != 36:
                 raise ValueError('作业解析不完整。')
+        optional = source / 'data' / 'textbooks.sqlite3'
+        if optional.is_file():
+            out = Path(staging) / optional.name
+            shutil.copyfile(optional, out)
+            if metadata(out).get('schema') != 'textbooks-1':
+                raise ValueError('教材库格式不兼容，请从本机 PDF 重新导入。')
+            files[optional.name] = out
         install_encoder(source)
         replace_indexes(files)
     print('已导入本机知识库及检索模型，未复制登录信息。')
