@@ -2,4 +2,6 @@
 *.cmd text eol=crlf
 *.woff2 binary
 *.jpg binary
+*.npz binary
+*.jsonl text eol=lf
 database/*.gz binary

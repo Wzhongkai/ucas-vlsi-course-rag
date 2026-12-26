@@ -1,0 +1,231 @@
+[
+  {
+    "key": "3-1",
+    "title": "CMOS 反相器与两种开关等效状态",
+    "page": 1,
+    "kind": "inverter",
+    "text": "输入 In 同时接 PMOS 和 NMOS 的栅极。上管 PMOS 接 VDD，下管 NMOS 接 GND，两管共漏极为 Out。\n右侧等效图中，Vin=VDD 时上支路断开，Vout 经 Rn 接地。Vin=0 时下支路断开，Vout 经 Rp 接 VDD。",
+    "nets": [["VDD","PMOS(In)","Out"],["Out","NMOS(In)","GND"]],
+    "labels": ["In","Out","PMOS","NMOS","VDD","Rn","Rp"]
+  },
+  {
+    "key": "3-1",
+    "part": "gate",
+    "title": "反相器晶体管连接",
+    "page": 1,
+    "clip": [0,0,420,1000],
+    "kind": "inverter",
+    "text": "CMOS 反相器。In 同时接两管栅极，上管 PMOS 有栅泡且源接 VDD，下管 NMOS 源接 GND，共漏极为 Out。",
+    "nets": [["VDD","PMOS(In)","Out"],["Out","NMOS(In)","GND"]],
+    "labels": ["In","Out","VDD","PMOS","NMOS"]
+  },
+  {
+    "key": "3-1",
+    "part": "switch",
+    "page": 1,
+    "title": "反相器开关等效图",
+    "clip": [550,0,1000,1000],
+    "kind": "switch",
+    "text": "左图 Vin=VDD，上支路开路，Vout 经 Rn 到地。右图 Vin=0，下支路开路，Vout 经 Rp 到 VDD。",
+    "nets": [["Vout","Rn","GND"],["VDD","Rp","Vout"]],
+    "labels": ["VDD","Vout","Rn","Rp","Vin"]
+  },
+  {
+    "key": "4-1",
+    "page": 2,
+    "title": "密勒效应与栅漏电容等效",
+    "kind": "miller",
+    "text": "密勒效应。M1 的栅接 Vin，漏接 Vout，源接地。左图 Cgd1 跨接栅与漏，Vin 上升 ΔV，Vout 下降 ΔV。\n右图保留 M1，把跨接电容等效成 Vout 到地的 2Cgd1。",
+    "labels": ["M1","Cgd1","Vin","Vout","ΔV","2Cgd1"],
+    "nets": [["Vin","Cgd1","Vout"],["Vout","2Cgd1","GND"]]
+  },
+  {
+    "key": "4-1",
+    "part": "floating",
+    "page": 2,
+    "title": "栅漏间的跨接电容",
+    "clip": [0,0,399,1000],
+    "kind": "miller",
+    "text": "M1 的栅接 Vin，漏接 Vout，源接地。Cgd1 跨接栅与漏，Vin 上升 ΔV，Vout 下降 ΔV。",
+    "nets": [["Vin","Cgd1","Vout"]]
+  },
+  {
+    "key": "4-1",
+    "part": "grounded",
+    "page": 2,
+    "title": "栅漏电容等效接地负载",
+    "clip": [577,0,1000,1000],
+    "kind": "miller",
+    "text": "M1 的栅接 Vin，漏接 Vout，源接地。Vin 上升 ΔV，Vout 下降 ΔV，输出到地的等效电容标为 2Cgd1。",
+    "nets": [["Vout","2Cgd1","GND"]]
+  },
+  {
+    "key": "9-1",
+    "page": 3,
+    "title": "一阶 RC 网络",
+    "kind": "rc",
+    "text": "一阶 RC 电路。阶跃源 Vin 经串联电阻 R 接 Vout，电容 C 从 Vout 接地，电源下端接地。输出取电容两端电压。",
+    "labels": ["Vin","Vout","R","C"],
+    "nets": [["Vin","R","Vout"],["Vout","C","GND"]]
+  },
+  {
+    "key": "12-1",
+    "page": 4,
+    "title": "单管与共栅串联管",
+    "clip": [0,49,1000,1000],
+    "kind": "series",
+    "text": "左图一只 NMOS，宽长比 W/(2L)，栅接 VDD，电流 IDS1 向下。\n右图两只 NMOS 串联，宽长比均为 W/L，栅均接 VDD，中间节点为 V1，电流 IDS2 向下。两图的总漏源电压均为 VDS，最下端接地。",
+    "labels": ["VDD","VDS","IDS1","IDS2","V1","W/2L","W/L"],
+    "nets": [["VDS","NMOS(VDD,W/2L)","GND"],["VDS","NMOS(VDD,W/L)","V1","NMOS(VDD,W/L)","GND"]]
+  },
+  {
+    "key": "12-1",
+    "page": 4,
+    "part": "single",
+    "clip": [0,49,490,1000],
+    "title": "单管偏置",
+    "kind": "mos",
+    "text": "一只 NMOS，宽长比 W/(2L)，栅接 VDD，漏接 VDS 电源正端，源接地，电流 IDS1 向下。",
+    "nets": [["VDS","NMOS(VDD,W/2L)","GND"]]
+  },
+  {
+    "key": "12-1",
+    "page": 4,
+    "part": "stack",
+    "clip": [502,49,1000,1000],
+    "title": "共栅串联管",
+    "kind": "series",
+    "text": "两只 NMOS 串联，宽长比均为 W/L，栅均接 VDD，中间节点为 V1，下管源接地，串联支路总漏源电压为 VDS，电流 IDS2 向下。",
+    "nets": [["VDS","NMOS(VDD,W/L)","V1","NMOS(VDD,W/L)","GND"]]
+  },
+  {
+    "key": "14-1",
+    "page": 6,
+    "title": "三级反相器链",
+    "kind": "chain",
+    "text": "反相器链，级数=3。主路径 In → I1 → I2 → I3 → OUT，三级均为反相器。\n输入电容 Ci=1pF，输出负载 CL=1000pF。I1 标为 1，I2、I3 尺寸标为问号。",
+    "path": ["INV","INV","INV"],
+    "branches": [1,1,1],
+    "labels": ["In","I1","I2","I3","OUT"],
+    "values": {"Ci":"1pF","CL":"1000pF"}
+  },
+  {
+    "key": "15-1",
+    "page": 7,
+    "part": "plan",
+    "title": "平行互连俯视图",
+    "clip": [0,18,459,1000],
+    "kind": "bus",
+    "text": "五根长度为 L 的平行互连线，从上至下为 GND、A、B、C、GND。中间三根信号线左端各接一个驱动端，B 的相邻线为 A、C。",
+    "labels": ["GND","A","B","C","GND","L"],
+    "wires": ["GND","A","B","C","GND"]
+  },
+  {
+    "key": "15-1",
+    "page": 7,
+    "part": "section",
+    "title": "互连线截面与寄生电容",
+    "clip": [463,55,1000,1000],
+    "kind": "section",
+    "text": "横截面从左到右为 GND、A、B、C、GND，下方衬底 Substrate 接地。W 为线宽，T 为厚度，S 为相邻线边缘间距，H 为线底至衬底的距离。\n图中 Cc 跨接 A 与 B，CL 从 B 接至接地衬底。",
+    "labels": ["GND","A","B","C","GND","W","T","S","H","Cc","CL"],
+    "nets": [["A","Cc","B"],["B","CL","GND"]]
+  },
+  {
+    "key": "15-2",
+    "page": 8,
+    "part": "annotated",
+    "title": "带电容标注的两组翻转波形",
+    "kind": "waveform",
+    "text": "左组从上到下为下降、上升、下降，两条邻线与中线反向翻转。图下注明 Ctotal=4Cc+CL。\n右组三条线均上升，三线同向翻转。图下注明 Ctotal=CL。",
+    "waves": [["↓","↑","↓"],["↑","↑","↑"]]
+  },
+  {
+    "key": "15-2",
+    "page": 8,
+    "title": "相反与同向翻转波形",
+    "clip": [0,0,1000,875],
+    "kind": "waveform",
+    "text": "两组波形各有三条信号。左组自上而下为下降、上升、下降，两条邻线与中线反向翻转。右组自上而下均上升，三线同向翻转。",
+    "waves": [["↓","↑","↓"],["↑","↑","↑"]]
+  },
+  {
+    "key": "16-1",
+    "page": 9,
+    "title": "静态互补复合门",
+    "kind": "static",
+    "pun": "(!C+(!B&!A))&(!A+!B)",
+    "pdn": "(A&B)+(C&(A+B))",
+    "text": "五只 PMOS 构成上拉，五只 NMOS 构成下拉，共同输出 Out。上拉从 VDD 到 Out 的两段串接，下拉从 Out 到 GND 有两条并联支路。",
+    "labels": ["A","B","C","Out","VDD"],
+    "devices": [["PMOS","C","VDD","u"],["PMOS","B","VDD","v"],["PMOS","A","v","u"],["PMOS","A","u","Out"],["PMOS","B","u","Out"],["NMOS","A","Out","x"],["NMOS","B","x","GND"],["NMOS","C","Out","y"],["NMOS","A","y","GND"],["NMOS","B","y","GND"]]
+  },
+  {
+    "key": "16-2",
+    "page": 10,
+    "title": "带脚管的多米诺逻辑",
+    "kind": "domino",
+    "text": "预充 PMOS Mp 从 VDD 接动态节点 X，底部求值 NMOS Me 从下拉网络接地，两管栅极均为 CLK。X 后接反相器。\n从 X 到中间节点，!A 单管与 !C、!B 串联支路并联。从中间节点到 Me，!C 与 !B 两管并联。! 表示图中反号。",
+    "eval": "(!A+(!C&!B))&(!C+!B)",
+    "labels": ["CLK","Mp","Me","!A","!B","!C","PDN"],
+    "devices": [["PMOS","CLK","VDD","X"],["NMOS","!A","X","u"],["NMOS","!C","X","v"],["NMOS","!B","v","u"],["NMOS","!C","u","w"],["NMOS","!B","u","w"],["NMOS","CLK","w","GND"],["INV","X","Out"]]
+  },
+  {
+    "key": "16-3",
+    "page": 9,
+    "title": "互补传输门二选一",
+    "kind": "mux",
+    "text": "上支路 A、B 的 PMOS 并联、NMOS 串联。下支路 C 驱动反相器。两路经互补传输门接同一 Out，! 表示图中反号。",
+    "labels": ["A","B","C","P","!P","Out"],
+    "selector": {"upper":"A&B","lower":"C","en0":"!P","en1":"P","rhs":""}
+  },
+  {
+    "key": "17-1",
+    "page": 10,
+    "title": "两级带反馈的锁存器",
+    "kind": "latch",
+    "text": "输入反相器输出标为 D。第一级 NMOS 传输管栅接 CLK，D 经它到 a，a 反相得到 b，b 经反馈反相器回到 a。\n第二级 NMOS 传输管栅接 !CLK（上方有反号），b 经它到 c，c 反相得到 Q，Q 经反馈反相器回到 c。",
+    "clocks": ["CLK","!CLK"],
+    "labels": ["D","a","b","c","Q","CLK","!CLK"],
+    "nets": [["D","NMOS(CLK)","a"],["a","INV","b"],["b","INV","a"],["b","NMOS(!CLK)","c"],["c","INV","Q"],["Q","INV","c"]]
+  },
+  {
+    "key": "17-2",
+    "page": 11,
+    "title": "写入与反馈争用的局部电路",
+    "kind": "feedback",
+    "text": "从 VGND 经栅接 1 的管 C 到节点 d（D），再经栅接 CLK 的管 A 到节点 a。a 接反相器，输入标 1，输出标 0。输出驱动 PMOS B 的栅，B 从 VDD 反馈到 a。",
+    "labels": ["VGND","VDD","A","B","C","D","a","d","CLK"],
+    "nets": [["VGND","C(1)","d","A(CLK)","a"],["a","INV","out"],["VDD","B(out)","a"]]
+  },
+  {
+    "key": "18-1",
+    "page": 12,
+    "title": "带分支的逻辑努力路径",
+    "kind": "effort",
+    "text": "从 In 沿输出路径依次经过反相器、二输入与非门、三输入或非门、二输入与非门、反相器、二输入或非门，终点为 Out。首个反相器尺寸标为 a，输出负载 Cout=200fF。\n第一个 NAND2 共驱动三个 NOR3，第二个 NAND2 共驱动四个反相器。按各分支同型门输入电容相等计算。",
+    "path": ["INV","NAND2","NOR3","NAND2","INV","NOR2"],
+    "branches": [1,3,1,4,1,1],
+    "values": {"Cout":"200fF"},
+    "labels": ["In","a","Out","Cout"]
+  },
+  {
+    "key": "19-1",
+    "page": 13,
+    "title": "计数器总线与寄存器反馈",
+    "kind": "counter",
+    "text": "Counter 输出 OUT[3:0] 接寄存器 Reg，Reg 输出沿下方反馈线回到 Counter 的 IN[3:0]。总线宽 4 位，Reg 的时钟端有三角形、无反相泡。",
+    "nets": [["Counter.OUT[3:0]","Reg"],["Reg","Counter.IN[3:0]"]],
+    "labels": ["Counter","OUT[3:0]","Reg","IN[3:0]"],
+    "width": 4
+  },
+  {
+    "key": "20-1",
+    "page": 13,
+    "title": "双寄存器时序回路",
+    "kind": "timing",
+    "text": "Reg1、Reg2 均接同一条 CLK，时钟端标有三角形且无反相泡。上方反馈线从 Logic 2 输出接回 Reg1。",
+    "labels": ["Reg1","Logic 1","Reg2","Logic 2","CLK"],
+    "nets": [{"source":"Reg1","target":"Reg2","max":"25ns","min":"5ns"},{"source":"Reg2","target":"Reg1","max":"20ns","min":"8ns"}]
+  }
+]

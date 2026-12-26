@@ -3,7 +3,7 @@ from functools import lru_cache
 import re,math,json
 from exam_index import Index
 from exam_input import prep,extract,convert,match_option
-from exam_models import compute,target_for
+from exam_models import compute,target_for,latch_controls
 import planner4b,teacher,circuits
 from cmos_image import guidance
 from ask import enrich
@@ -18,10 +18,11 @@ SOURCES={17:('作业第 17 题指定的表 3.2 和速度饱和近似',dict(vdd=2
 ROUTES=[
  ('counter','计数器|最大计数'),('timing','时钟偏差|tc-?q,?(?:max|min)|fmax=|组合逻辑延时|建立约束|保持时间违例|反馈路径'),('bus','总线|单位线阻|对地单位电容'),
  ('effort','路径努力|门努力|逻辑努力|分支比'),('chain','反相器链|级反相器|最佳级数'),
- ('latch','锁存器|传输管尺寸'),('inverter','vdsat[np].*(?:开关阈值|反相器|tp[hl])|反相器.*(?:vdsat|下拉延时|开关阈值)'),
+ ('latch',r'锁存器|传输管尺寸|传输管栅(?:接|极=)\s*[!~¬]?clk\b'),('inverter','vdsat[np].*(?:开关阈值|反相器|tp[hl])|反相器.*(?:vdsat|下拉延时|开关阈值)'),
  ('series','串联.*(?:线性区|电阻区)|(?:线性区|电阻区).*串联'),('fan','扇入过大|扇出过大|加大.*扇出'),
+ ('miller',r'[密米弥]勒|miller|2\s*[×*·]?\s*cgd1?\b.*(?:反向|翻转|摆幅)'),
  ('junction','扩散电容|覆盖电容|结电容|漏区电容|cgd|漏扩散长度'),
- ('power','动态功耗|开关功耗|充电概率|α='),('latch','锁存器|传输管尺寸'),('body','体效应|体偏置|源体偏压'),
+ ('power','动态功耗|开关功耗|充电概率|α='),('body','体效应|体偏置|源体偏压'),
  ('junction','侧壁电容|侧墙电容|底板电容|漏扩散区'),('gain','器件增益|栅氧厚度|单位面积氧化层电容'),
  ('delay','传播延时.*参考点|输出.*由高变低'),('scale','增大.*尺寸|放大.*尺寸|驱动强度和输入'),
  ('inv',r'静态\s*cmos\s*反相器.*(?:稳定|输入为|功耗|优点|工作原理)'),
@@ -29,7 +30,7 @@ ROUTES=[
  ('gain',r'器件增益|跨导系数|工艺增益|电子迁移率.*w/l|(?:tox|迁移率|w/l).*增益|增益.*(?:tox|迁移率|w/l)'),('logic','传输门|多米诺|逻辑功能|逻辑函数|下拉网络|画出.*电路'),
  ('isat','(?:饱和电流|电流比|电流幅值比).*(?:过驱动|vov|迁移率)|(?:过驱动|vov|迁移率).*(?:饱和电流|电流比|电流幅值比)'),
  ('inverter','vdsat[np]|开关阈值|wp/wn|wn/ln|下拉延时'),('margin','vih|vil|voh|vol|噪声容限|nm[hl]'),
- ('series','电阻区|线性区.*串联|串联.*线性区|两倍长度'),('miller','密勒'),('length','有效沟长|横向扩散'),('isat','饱和电流'),
+ ('series','电阻区|线性区.*串联|串联.*线性区|两倍长度'),('length','有效沟长|横向扩散'),('isat','饱和电流'),
  ('delay','平均传播延时|门延时|tplh'),('fan','扇入|扇出'),('scale','驱动强度|尺寸缩放'),('inv','反相器.*优点')]
 NAMES={'coef':'时间与 RC 的比值','dt':'电平变化时间','tau':'时间常数','vm':'开关阈值','ratio':'P/N 宽长比之比','nmh':'高电平噪声容限','nml':'低电平噪声容限','tphl':'下降传播延时','cox':'栅氧电容面密度','beta':'器件增益','kp0':'工艺系数','cdiff':'第一档扩散电容','cdiff2':'第二档扩散电容','cgd':'漏端覆盖电容','factor':'各级尺寸比','sizes':'相对尺寸','delay':'延时','stages':'最优总级数','best':'优化后延时','cg':'单位对地电容','coupling':'单位耦合电容','cmax':'最大单位总电容','rline':'单位线阻','min':'最小延时','max':'最大延时','bound':'写零尺寸比下界（须严格大于）','H':'总路径努力','h':'最优级努力','p1':'高电平概率','p0':'低电平概率','alpha':'充电活动率','power':'动态功耗','skew':'保持约束偏差上界','period':'零偏差最短周期','freq':'时钟频率','low':'固定周期偏差下界','high':'固定周期偏差上界','out':'输出'}
 
@@ -103,10 +104,21 @@ def run(lib,a,ocr='',figure='',topology=None):
     query=s[:3900]
     packet=lib.context(query,k=int(a.get('k',4)),chapter=int(a.get('chapter',0)),kind=a.get('kind',''),
         budget=min(3200,int(a.get('budget',2500))),mode=a.get('mode','hybrid'),exclude_homework=True,has_image=photo)
-    method,p,facts,issues,decision,plan=bind(idx,doc,keys,strong,a.get('use_4b',True) is True and not topic)
+    # 已从接线得到完整布尔表达式时，无需让模型再选一次数值计算器。
+    method,p,facts,issues,decision,plan=bind(idx,doc,keys,strong,a.get('use_4b',True) is True and not topic and not topology)
     key=method['id'];q=method['q'];fields=method['parameters']
     notes=idx.expand(key,v);formulas=idx.related(key,v)
-    if topology and 'pdn' in topology:
+    if topology and 'evaluate' in topology:
+        method=dict(method,keywords='多米诺逻辑',conditions='预充高电平，求值网络为 NMOS，动态节点后接一级反相器。求值时输入稳定或单调。',
+                    steps='先判断预充状态，再找求值时到地的路径，最后经过输出反相器。',
+                    formula=r'F_{\rm pre}=0,\quad F_{\rm eval}=N_{\rm on}')
+        notes=[];formulas=[]
+    elif topology and 'select' in topology:
+        method=dict(method,keywords='传输门数据选择器',conditions='使能互补，数据从被选通的一路直接到达输出。',
+                    steps='先列出两路数据，再按选择端分别为 0 和 1 写出两项并相或。',
+                    formula=r'\mathrm{Out}=\overline{S}\,D_0+S\,D_1')
+        notes=[];formulas=[]
+    elif topology and 'pdn' in topology:
         method=dict(method,keywords='静态互补 CMOS',conditions='同一输出节点，上拉和下拉恰好一路导通。',
                     steps='串联支路取与，并联支路取或。PMOS 低电平导通，NMOS 高电平导通。列出两网导通条件并逐行检查互补性。',
                     formula=r'\mathrm{Out}=P_{\rm on}=\overline{N_{\rm on}}')
@@ -118,7 +130,7 @@ def run(lib,a,ocr='',figure='',topology=None):
                 p[k]=x;facts.append(dict(id=len(facts)+1,key=k,value=x,unit=fields[k]['unit'],quote=source,source='原题附图或表'))
     if topology:
         for k,x in topology.items():
-            if k in fields or k in ('pdn','pun'):
+            if k in fields or k in ('pdn','pun','select','low','high','evaluate'):
                 p[k]=x;facts.append(dict(id=len(facts)+1,key=k,value=x,unit='expr',quote=k+'='+x,source='题图连线'))
     diagram=circuits.circuit(doc['stem']) if not photo and not topic and (key=='logic' or re.search('画|绘制|out=',s)) else None
     if diagram and key!='logic' and not re.search('画|绘制',s):diagram=None
@@ -129,6 +141,10 @@ def run(lib,a,ocr='',figure='',topology=None):
     if not goal and plan and plan['tool']==key and plan['goal'] in method['outputs'] and plan['goal'] not in p:
         if key!='rc' or not ('a' in p and 'b' in p) or 'dt' in p:goal=plan['goal']
     run_calc=bool(p) or bool(strong and re.search('求|计算|多少',s) and re.search(r'\d\s*(?:[a-zΩ]|%)',s))
+    if key=='latch' and latch_controls(s):
+        run_calc=True
+    if key=='miller' and re.search(r'(?:上升|升高)\s*δv\b',s) and re.search(r'(?:下降|降低)\s*δv\b',s):
+        run_calc=True
     if topic in (1,2,3,4,5,6,7,8,12,16) or diagram:run_calc=False
     if not p and (not strong or doc['choices']):run_calc=False
     # 网页把初读结果或修订后的题面放在 q 中，OCR 字段可为空。
@@ -225,7 +241,8 @@ def with_verified_steps(doc,reply):
     if t['method']=='logic' and 'out' in t['outputs']:
         eq=re.search(r'\$\$F=(.+?)\$\$',steps[0])
         if eq:
-            title=r'$$\mathrm{Out}='+eq[1]+'$$'
+            title=(r'$$\mathrm{Out}_{\rm pre}=0,\quad\mathrm{Out}_{\rm eval}='
+                   if 'evaluate' in t['params'] else r'$$\mathrm{Out}=')+eq[1]+'$$'
             steps[0]=steps[0].replace(eq[0],'')
         p=t['params']
         if 'en0' in p:

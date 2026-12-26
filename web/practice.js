@@ -1,4 +1,87 @@
 'use strict';
+function pictureEvidence(box,full,scan){
+ const d=scan.diagram||{},panels=d.panels||[d],refs=d.references||[];
+ const geometry=panels.map(p=>p.geometry).filter(Boolean);
+ const related=d.related||[];
+ if(!refs.length&&!geometry.length&&!related.length)return;
+ const actions=el('div',null,'ocr-actions');
+ if(geometry.length&&scan.width&&scan.height){
+   const canvas=el('canvas',null,'ocr-picture');canvas.hidden=true;
+   canvas.setAttribute('aria-label','图中插图范围、可见线段与几何交点');
+   const toggle=button('标出线段与交点',async()=>{
+     if(!canvas.hidden){
+       canvas.hidden=true;full.hidden=false;toggle.textContent='标出线段与交点';return
+     }
+     if(!full.complete)await full.decode();
+     canvas.width=scan.width;canvas.height=scan.height;
+     const ctx=canvas.getContext('2d'),px=Math.max(1,canvas.width/920);
+     ctx.drawImage(full,0,0,canvas.width,canvas.height);
+     for(const ref of refs){
+       const [x,y,r,b]=ref.bounds;
+       ctx.strokeStyle='#038366';ctx.lineWidth=2*px;ctx.setLineDash([5*px,4*px]);
+       ctx.strokeRect(x,y,r-x,b-y);
+     }
+     ctx.setLineDash([]);
+     for(const g of geometry){
+       ctx.strokeStyle='#0875cb99';ctx.lineWidth=2.4*px;
+       for(const [a,b,c,e] of [...g.horizontal,...g.vertical]){
+         ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,e);ctx.stroke()
+       }
+       for(const [x,y,k] of g.junctions){
+         ctx.fillStyle=k==='cross'?'#e17c05':'#14895e';
+         ctx.beginPath();ctx.arc(x,y,3.5*px,0,Math.PI*2);ctx.fill()
+       }
+       ctx.strokeStyle='#a02887';ctx.lineWidth=1.8*px;
+       for(const [x,y] of g.rings||[]){
+         ctx.beginPath();ctx.arc(x,y,7*px,0,Math.PI*2);ctx.stroke()
+       }
+       for(const gate of g.gates||[]){
+         const [x,y,r,b]=gate.box;
+         ctx.strokeRect(x,y,r-x,b-y);
+         ctx.font='bold '+Math.round(12*px)+'px sans-serif';
+         ctx.fillStyle='#762767';
+         ctx.fillText(gate.id,x,Math.max(12*px,y-3*px))
+       }
+     }
+     canvas.hidden=false;full.hidden=true;toggle.textContent='查看原图'
+   });
+   actions.append(toggle,el('span','蓝线为线段，绿点为 T 形或疑似实点，橙点为待确认的交叉。紫圈与紫框标出候选反相端和逻辑门。','small'));
+   const view=el('div',null,'ocr-view');
+   const zoom=button('放大核对',()=>{
+     const enlarged=view.classList.toggle('enlarged');
+     zoom.textContent=enlarged?'适应宽度':'放大核对';
+     zoom.setAttribute('aria-pressed',String(enlarged))
+   });
+   zoom.setAttribute('aria-pressed','false');
+   actions.insertBefore(zoom,toggle.nextSibling);
+   box.append(actions,view);
+   view.append(full,canvas)
+ }
+ if(!refs.length&&!related.length)return;
+ box.append(el('h3',related.length?'相似插图 · 仅供核对':'图像匹配依据'));
+ for(const ref of [...refs,...related]){
+   const line=el('div',null,'ocr-ref');
+   line.append(el('strong',[ref.number,ref.title].filter(Boolean).join('　')));
+   const page=Number(ref.page),ch=Number(ref.chapter);
+   const url=ref.source==='exercise'?'/solutions.pdf':(Number.isInteger(ch)&&ch>0&&ch<=99?'/pdf/'+ch:'');
+   const title=(ref.heading||'作业配图')+' · PDF 第 '+page+' 页';
+   if(url&&Number.isInteger(page)&&page>0&&!(data.study&&ref.source==='exercise')){
+     const a=el('a',title+' ↗');a.href=url+'#page='+page;a.target='_blank';a.rel='noopener';
+     line.append(a)
+   }else line.append(el('span',title,'small'));
+   if(ref.source==='book'){
+     line.append(el('span',ref.different?'局部有差异 · 仅供定位':ref.reviewed?'已核对的结构标注':'图注与图形特征','small'));
+     for(const alt of ref.also||[]){
+       if(!Number.isInteger(alt.chapter)||!Number.isInteger(alt.page))continue;
+       if(alt.page===ref.page&&alt.chapter===ref.chapter)continue;
+       const a=el('a','同图也见 '+alt.heading+' · PDF 第 '+alt.page+' 页 ↗');
+       a.href='/pdf/'+alt.chapter+'#page='+alt.page;a.target='_blank';a.rel='noopener';line.append(a)
+     }
+   }
+   box.append(line)
+ }
+}
+
 // 上传后只调用同源离线识别。识别完成前的键入、换图和撤销都不能被旧任务覆盖。
 function practicePanel(root,q,refresh,showTools,filled){
  const wrap=el('div',null,'practice');
@@ -14,6 +97,7 @@ function practicePanel(root,q,refresh,showTools,filled){
    full.src=img.src;full.alt='题目原图';full.className='ocr-picture';
    box.append(full);
    if(!scan)return;
+   pictureEvidence(box,full,scan);
    box.append(el('h3','OCR 原文'),el('p',scan.raw||'未识别到文字','textblock'));
    if(scan.figure)box.append(el('h3','图中信息'),el('p',scan.figure,'textblock'));
    if(scan.diagram?.explanation)box.append(el('p',scan.diagram.explanation,'textblock'));

@@ -90,6 +90,29 @@ class BundleTest(unittest.TestCase):
             self.restore()
         self.assertEqual(self.snapshot(), before)
 
+    def test_upgrade_only_an_unmodified_release(self):
+        self.restore()
+        name = 'solutions.sqlite3'
+        dest = self.db / name
+        previous = self.raw[name] + b'previous'
+        with patch.dict(bundle.PREVIOUS_RELEASES, {name: (record(previous),)}):
+            for changed, journal in ((previous[:-1] + b'!', False), (previous, True)):
+                dest.write_bytes(changed)
+                if journal:
+                    wal = self.db / (name + '-wal')
+                    wal.write_bytes(b'pending')
+                before = self.snapshot()
+                with self.assertRaisesRegex(ValueError, '保留原文件'):
+                    self.restore()
+                self.assertEqual(self.snapshot(), before)
+                if journal:
+                    wal.unlink()
+            dest.write_bytes(previous)
+            with self.assertRaisesRegex(ValueError, '已有私人库'):
+                run.replace_indexes({name: self.base / name})
+            self.restore()
+            self.assertEqual(self.snapshot(), self.raw)
+
     def test_damage_and_missing_files_leave_data_untouched(self):
         self.sample(self.db / 'vlsi.sqlite3', 'study')
         before = self.snapshot()

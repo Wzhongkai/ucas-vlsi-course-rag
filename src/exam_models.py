@@ -4,6 +4,18 @@ from formula_tools import TABLE,calculate,UNITS
 from solvers import solve
 
 SINGLE={'isat':'sat_ratio','inv':'not','body':'body','fan':'ladder','delay':'average','miller':'miller','series':'linear','power':'power'}
+
+
+def latch_controls(s):
+    """两级带反馈的 NMOS 传输管。按当前文字的栅极极性判断透明相位。"""
+    matches = re.findall(r'第\s*([一二12])\s*级\s*nmos\s*传输管栅(?:接|极=)\s*([!~¬]?)\s*clk\b', s, re.I)
+    if len(matches) != 2 or s.count('反馈') < 2:
+        return
+    levels = {1 if stage in '一1' else 2: int(not inv) for stage, inv in matches}
+    if len(levels) == 2:
+        return levels[1], levels[2]
+
+
 def target_for(key,s):
     ask=re.split(r'反求|求出|求解|求|计算|确定|试问|请问',s)
     tail=ask[-1] if len(ask)>1 else re.split('[,。;？?]',s.rstrip(' 。?？'))[-1]
@@ -47,6 +59,24 @@ def compute(key,params,s='',goal='',part=0):
         if (not goal or goal in p) and len(absent)==1 and absent[0] in form['trees']:target=absent[0]
         return step(f,target,True)
     def solve_all():
+        if (key=='series' and set(p)=={'n'} and p['n']>=2 and int(p['n'])==p['n']
+                and re.search('等效|验证|证明|推导|电流比|比较',s) and '饱和区' not in s):
+            n=int(p['n'])
+            notes.extend(['假设各管同宽同长、同栅压，均在线性区，忽略体效应与沟道长度调制。令 $V_0=0$，$V_n=V_{DS}$，各段电流相同。',
+                r'$$I=\beta\left[(V_{GS}-V_T)(V_i-V_{i-1})-\frac{V_i^2-V_{i-1}^2}{2}\right]$$',
+                '将各段相加，中间节点电位逐项抵消。',
+                r'$$I=\frac{\beta}{'+str(n)+r'}\left[(V_{GS}-V_T)V_{DS}-\frac{V_{DS}^2}{2}\right],\quad \beta=\mu_n C_{ox}\frac{W}{L}$$',
+                '所以串联支路与宽度为 $W$、长度为 $'+str(n)+'L$ 的单管电流相等。'])
+            emit('等效沟长',str(n)+'L')
+            return
+        if (key=='miller' and not {'dv1','dv2'}&p.keys() and
+                re.search(r'(?:上升|升高)\s*δv\b',s) and re.search(r'(?:下降|降低)\s*δv\b',s)):
+            notes.extend(['同一跨接电容的两个端点等幅反向变化。由观察端提供的电荷变化为',
+                          r'$$\Delta Q=C(\Delta V_1-\Delta V_2),\qquad \Delta V_2=-\Delta V_1$$',
+                          r'$$C_{\rm eq}=\frac{\Delta Q}{\Delta V_1}=C\left(1-\frac{\Delta V_2}{\Delta V_1}\right)=2C$$'])
+            emit('密勒系数',2)
+            if 'cc' in p:emit('ceq',2*p['cc'])
+            return
         if key in SINGLE:
             if key=='power' and re.search('双向翻转|双向活动|两种跳变|双边翻转',s) and 'alpha' in p:
                 p['alpha']/=2;notes.append('稳态下双向翻转率除以 2 得到充电概率。')
@@ -158,7 +188,19 @@ def compute(key,params,s='',goal='',part=0):
             if has('length') or re.search('延时|延迟',s):
                 if need('rline cg cmax length'):
                     for name,c in [('min','cg'),('max','cmax')]:emit(name,step('elmore',cg=p[c]),'ps')
-        if key=='logic' and 'pdn' in p and 'pun' in p:
+        if key=='logic' and 'evaluate' in p:
+            from circuit_reader import domino_record
+            from solvers import truth
+            domino=domino_record(p['evaluate'])
+            notes.extend([domino['explanation'],'求值阶段的输出函数和真值表如下。',truth(domino['expression'],'').latex])
+            emit('out',domino['expression'])
+        elif key=='logic' and 'select' in p:
+            from circuit_reader import selector_record
+            from solvers import truth
+            selector=selector_record(p['select'],p['low'],p['high'])
+            notes.extend([selector['explanation'],truth(selector['expression'],'').latex])
+            emit('out',selector['expression'])
+        elif key=='logic' and 'pdn' in p and 'pun' in p:
             from solvers import truth
             expr='!('+p['pdn']+')'
             check=truth(expr,p['pun'])
@@ -175,6 +217,16 @@ def compute(key,params,s='',goal='',part=0):
             notes.append(z.get('latex') or z['steps'])
             emit('out','({en0})&!({upper})+({en1})&!({lower})'.format(**p))
         if key=='latch':
+            if phases:=latch_controls(s):
+                master, slave=phases
+                if master==slave:
+                    raise ValueError('两级 NMOS 在同一相位导通，可能发生直通。请核对时钟反号，不能认定边沿触发。')
+                if part in (0,1):
+                    edge='下降沿' if master else '上升沿'
+                    emit('触发边沿',edge)
+                    notes.extend([f'NMOS 栅极为高时导通。CLK = {master} 时前级接收输入，后级由反馈保持原值。',
+                                  f'CLK 从 {master} 变为 {slave} 时，前级关断并保存数据，后级打开并向输出传送，故为{edge}触发。'
+                                  '这里假设两相时钟互补、无重叠，写入管能克服反馈。'])
             if part in (0,2) and ('vdd' in p or '写' in s):
                 if step('write',show=True) is not None:notes.append('传输管与上拉管的宽长比之比必须严格大于临界值，同时须满足工艺最小尺寸。')
             if part in (0,4) and ('tt' in p or 'tinv' in p):

@@ -188,6 +188,11 @@ def read_gray(gray):
 
 def guidance(params):
     # 只陈述识别出的结构，串并联和两个选择值均从图中导出。
+    if 'evaluate' in params:
+        return '本图动态节点之后有一级反相器，求值期下拉导通条件为 '+params['evaluate']+'。分别讨论预充与求值阶段。'
+    if 'select' in params:
+        return ('以 {select} 为选择端，低电平传入 {low}，高电平传入 {high}。'
+                '按选择端分情况求输出，不要给数据输入额外取反。').format(**params)
     if 'pdn' in params:
         return ('按识别或订正的连接，上拉导通条件为 '+params['pun']+'，下拉导通条件为 '+params['pdn']+
                 '。请核对互补关系，输出等于下拉导通条件取反。用 LaTeX 独立列出 Out 等式。')
@@ -222,7 +227,14 @@ def verify_output(params,answer):
     if expr.endswith(')') and expr.count(')')==expr.count('(')+1:expr=expr[:-1]
     expr=re.sub(r'(?<=[A-Z01)])(?=[A-Z01!(])','&',expr)
     if not re.fullmatch(r'[A-Z!&+01()]{1,180}',expr):return
-    expected='!('+params['pdn']+')' if 'pdn' in params else '({en0})&!({upper})+({en1})&!({lower})'.format(**params)
+    if 'evaluate' in params:
+        expected=params['evaluate']
+    elif 'pdn' in params:
+        expected='!('+params['pdn']+')'
+    elif 'select' in params:
+        expected='!{select}&({low})+{select}&({high})'.format(**params)
+    else:
+        expected='({en0})&!({upper})+({en1})&!({lower})'.format(**params)
     try:result=truth(expected,expr)
     except (ValueError,RecursionError,ArithmeticError):return
     rows=result.splitlines()[2:]

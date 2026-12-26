@@ -107,6 +107,13 @@ def extract(doc,method):
             for m in re.finditer(prefix+VALUE.pattern,s):
                 # F（总扇出）和 f（频率）规范化后同形，功耗题按量纲消歧。
                 name=m.string[m.start():m.start(1)].strip(' =:为约取是≈')
+                if name in ('cgd','cc') and m[2] is None and s[m.start(1)-1].isalpha():
+                    # Cgd1 是器件编号，下标不代表电容数值。
+                    continue
+                # 分式中的 t+1、VDD−1 是运算，不能反向绑定成 t=1 或 VDD=-1。
+                if (m[1].startswith(('+','-')) and not m[2] and
+                    not s[m.start():m.start(1)].rstrip().endswith(('=',':','为','是','取','约','≈'))):
+                    continue
                 if k=='delay' and name=='tp' and re.match(r'tp[01]\s*(?:为|=)',m.string[m.start():]):continue
                 if name=='f' and k=='fanout' and m[2] in LOOK['mhz']:continue
                 if name=='f' and k=='freq' and not m[2] and '反相器链' in s:continue
@@ -131,6 +138,9 @@ def extract(doc,method):
             for m in re.finditer(r'([一二两三四五六七八九十]|\d+)\s*(?:级(?:反相器)?|[个只]\s*(?:反相器|nmos|串联管))',s):
                 if s[max(0,m.start()-1):m.start()] in ('第','其','他'):continue
                 n=int(m[1]) if m[1].isdigit() else '一二三四五六七八九十'.index(m[1].replace('两','二'))+1
+                # 比较单管和多管时，n 是串联支路的管数，旁边那只作比较的单管不参与。
+                if key=='series' and n==1 and '串联' in doc['normalized'] and not re.match(r'\s*串联',s[m.end():]):
+                    continue
                 add('n',n,m)
         if key=='junction':
             if m:=re.search(r'(?:vd|vr|反偏)\s*(?:为|=)?\s*([\d.]+)\s*v?\s*(?:和|与|及|、|,|或)\s*([\d.]+)\s*v',s):

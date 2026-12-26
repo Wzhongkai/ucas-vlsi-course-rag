@@ -72,6 +72,54 @@ def parse_mux(text):
     return mux_record(params)
 
 
+def selector_record(select, low, high):
+    """从传输门的两个数据输入构造选择关系。数据可能直接来自端口，也可能先过逻辑门。"""
+    if not re.fullmatch(r'[A-Z]',select) or not all(
+            re.fullmatch(r'[A-Z!&+()01]{1,64}',v) for v in (low,high)):
+        raise ValueError('选择信号请用单字母，数据输入请用逻辑表达式。')
+    p = dict(select=select,low=low,high=high)
+    expr = f'!{select}&({low})+{select}&({high})'
+    # 以两输入选择器的积之和和等价的和之积交叉核对。
+    checked = truth(expr,f'({select}+({low}))&(!{select}+({high}))')
+    if not checked.startswith('两式在所有输入上等价'):
+        raise ValueError('选择条件不确定，请核对控制端和输入。')
+    text = f'传输门数据选择器。\n选择端 = {select}\n低时传入 = {low}\n高时传入 = {high}'
+    return record('selector',text,topology=p,expression=expr,
+                  explanation=f'{select}=0 时传入 {low}，{select}=1 时传入 {high}。传输门本身不反相。',
+                  verified_rows=len(checked.splitlines()[2:]))
+
+
+def parse_selector(text):
+    fields = []
+    for name in ('选择端','低时传入','高时传入'):
+        values = re.findall(r'(?m)^[ \t]*'+name+r'[ \t]*[:=：＝][ \t]*([^\n]+)$',text)
+        if len(values)!=1:
+            raise ValueError('请保留一行「'+name+'」。')
+        val = re.sub(r'\s+','',values[0].upper()).translate(str.maketrans('·×*∧∨~¬＋｜','&&&&+!!++'))
+        fields.append(re.sub(r'(?<=[A-Z01)])(?=[A-Z01!(])','&',val))
+    return selector_record(*fields)
+
+
+def domino_record(evaluate):
+    """仅限预充高、NMOS 求值、末端有一级反相器的多米诺门。"""
+    if not re.fullmatch('[A-Z!()+&]{1,110}',evaluate):
+        raise ValueError('请用单字母、!、&、+ 和括号写下拉导通条件。')
+    truth_table = truth(evaluate,'')
+    return record('domino','求值阶段的下拉导通条件 = '+evaluate,
+                  topology={'evaluate':evaluate},evaluation=evaluate,expression=evaluate,
+                  explanation='预充时动态节点为高，反相器输出为低。求值时，若下拉导通，动态节点放电，反相器输出为高。'
+                              '输入在求值期间稳定且预充充分时，输出等于下拉导通条件。',
+                  verified_rows=len(truth_table.splitlines()[2:]))
+
+
+def parse_domino(text):
+    conditions=re.findall(r'(?m)^[ \t]*求值阶段的下拉导通条件[ \t]*[:=：＝][ \t]*([^\n]+)$',text)
+    if len(conditions)!=1:
+        raise ValueError('请只保留一个求值阶段的下拉导通条件。')
+    value=re.sub(r'\s+','',conditions[0].upper()).translate(str.maketrans('·×*∧∨~¬＋｜','&&&&+!!++'))
+    return domino_record(re.sub(r'(?<=[A-Z)])(?=[A-Z!(])','&',value))
+
+
 def paths(ink):
     """利用逻辑门内部闭合轮廓、输出泡和输入引线区分 INV、NAND 与 NOR。"""
     h,w = ink.shape
@@ -286,9 +334,10 @@ def passive(ink, lines):
             if high-low < .12*d:
                 continue
             # 波峰、波谷的判据跟随实际电阻符号的位置和振幅。
-            up=np.count_nonzero(np.diff((centers<low+.21*(high-low)).astype(int))==1)
-            down=np.count_nonzero(np.diff((centers>high-.21*(high-low)).astype(int))==1)
-            if min(up,down)<2 or max(up,down)>7:
+            signs=np.where(centers<low+.21*(high-low),-1,np.where(centers>high-.21*(high-low),1,0))
+            peaks=signs[(signs!=0)&patch.any(0)]
+            # 先删掉过零的过渡区，再数真正交替的波峰和波谷。两个实心接点不能当成电阻。
+            if not 4<=np.count_nonzero(np.diff(peaks))<=14 or len(peaks)>.81*len(signs):
                 continue
             tags=[c for c in lines if centre(c)[1]>y-1.2*d and '=' in c['text']]
             text='一阶 RC 低通网络。输入经串联电阻 R 到达输出节点，电容 C 从输出节点接地。'

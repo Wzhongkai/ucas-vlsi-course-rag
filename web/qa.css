@@ -4,6 +4,14 @@
 .qa-row select{padding:4px 8px;font-size:13px}
 .qa textarea{font:inherit;margin-top:9px;line-height:1.6}
 .ocr-picture{display:block;max-width:100%;height:auto;margin:0 auto 14px;background:white}
+.ocr-picture[hidden]{display:none}
+.ocr-view{max-width:100%;max-height:64dvh;overflow:auto;background:#fff;overscroll-behavior:contain}
+.ocr-view .ocr-picture{margin-bottom:0}
+.ocr-view.enlarged .ocr-picture{width:max(150%,900px);max-width:none}
+.ocr-actions .small{flex:1 1 320px;line-height:1.55}
+.ocr-actions,.ocr-ref{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;margin:8px 0 14px}
+.ocr-ref{justify-content:space-between;padding:10px 14px;background:#f2f7f3;border:1px solid #dbe9df;border-radius:9px;overflow-wrap:anywhere}
+.ocr-ref a{font-size:.9em}
 #finder #query{max-height:32vh;overflow-y:auto}
 .qa-preview{margin:12px 0 22px;border:1px solid var(--line);border-radius:9px;background:#f6f9f5;padding:9px 13px}
 .qa-preview summary{cursor:pointer;color:var(--green);font-size:14px;font-weight:500}

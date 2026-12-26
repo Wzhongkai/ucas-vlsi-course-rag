@@ -68,11 +68,14 @@ def metadata(path):
     return meta
 
 
-def replace_indexes(files):
-    # 已有私人库不做覆盖。全套校验通过后再替换笔记索引，异常时撤回已替换项。
+def replace_indexes(files, *, from_bundle=False):
+    # 只允许本仓库的恢复流程升级已发布库，手工导入没有此权限。
+    from bundled_data import published_copy
     data = ROOT / 'data'
     for name in files:
         if (data / name).is_file():
+            if from_bundle and published_copy(data / name):
+                continue
             if name in ('solutions.sqlite3', 'textbooks.sqlite3') or (data / 'solutions.sqlite3').exists():
                 raise ValueError('目录中已有私人库，请用新目录导入。')
     touched = []
@@ -98,7 +101,7 @@ def restore_bundled():
     data = ROOT / 'data'
     with tempfile.TemporaryDirectory(dir=data) as staging:
         files, kept_books = stage(ROOT / 'database', data, Path(staging), metadata)
-        replace_indexes(files)
+        replace_indexes(files, from_bundle=True)
     if kept_books:
         print('课程库已就绪。保留本机已有教材库。')
     else:

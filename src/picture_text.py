@@ -68,7 +68,44 @@ def recognize(img):
         x0, y0, x1, y1 = [int(round(v/scale)) for v in (min(x), min(y), max(x), max(y))]
         lines.append(dict(text=text[:600], confidence=round(float(score), 3),
                           box=[max(0, x0), max(0, y0), min(w, x1), min(h, y1)]))
+    _recover_wrapped_values(img,lines)
     return lines
+
+
+def _recover_wrapped_values(img,lines):
+    """长题干到页边换行，等号和数值可能同下一行的分式黏在一起而漏检。只补实读的数字。"""
+    import cv2
+    h,w=img.shape[:2]
+    attempts=0
+    for prev in lines.copy():
+        x,y,r,b=prev['box']
+        if (r<w*.76 or r-x<w*.5 or b-y<9 or
+                not re.search(r'(?:[a-zA-ZελγρτΩ&ϵ∈]|\b[VICt]\w+|常数|电阻|电压|电容)\s*$',prev['text'])):
+            continue
+        height=b-y
+        if any(s['box'][0]<w*.19 and b+.15*height<sum(s['box'][1::2])/2<b+1.72*height for s in lines):
+            continue
+        y0,y1=b,min(h,b+round(1.85*height))
+        right=min(w,round(.38*w),round(14*height))
+        roi=img[y0:y1,:right]
+        if roi.shape[0]<height*.75 or right<32 or np.mean(roi[:,:right//2]<160)<.008:
+            continue
+        if attempts>=3:break
+        attempts+=1
+        scale=min(3.,max(1.,36/height))
+        enlarged=cv2.resize(roi,None,fx=scale,fy=scale,interpolation=cv2.INTER_CUBIC)
+        with _guard:
+            candidates,_=_engine()(enlarged)
+        for pts,word,conf in candidates or []:
+            m=re.match(r'^\s*([=＝]\s*[-+]?\d+(?:\.\d+)?\s*(?:[μµnmpfkuMΩA-Za-z/]*)(?:[，,；;。]|$))',word)
+            if not m or conf<.88 or min(t[0] for t in pts)>w*.14*scale:
+                continue
+            label=m[1].strip()
+            xx,yy=zip(*pts)
+            lines.append(dict(text=label,confidence=round(float(conf),3),source='line_crop',
+                              box=[max(0,int(min(xx)/scale)),y0+max(0,int(min(yy)/scale)),
+                                   min(right,round(max(xx)/scale)),min(y1,y0+round(max(yy)/scale))]))
+            break
 
 
 def ordered_lines(lines):
@@ -106,7 +143,13 @@ def normalize_ocr(raw):
     fix(r'(?<!\w)[tT][oO0][xX](?=\s*=)', 'tox', '氧化层厚度')
     fix(r'(?<=[=:：])\s*[lI](?=\s*(?:[fpnuμ]F|[μu]m|ns|ps|[kM]?Ω)(?![A-Za-z]))', '1', '单位前的数字 1')
     fix(r'(?<=\d)[μu][mM](?=\s*(?:[,，、;；。)）\n]|$))', 'μm', '统一微米符号')
-    fix(r'(?:(?:[tT][cC]-?[qQ])[,，]\s*\n\s*)(?=(?:min|max)\s*=)', 'tcq,', '跨行的时钟到输出延时')
+    if re.search(r'寄存器|触发器|时钟|tsetup|thold',s,re.I):
+        fix(r'(?i)(?<![a-z])t\s*[ce]\s*[-−]?\s*[q4]\s*[,，_]?\s*(?=(?:min|max)\s*[=＝])',
+            'tcq,','时钟到输出延时的下标与跨行标注')
+        fix(r'(?i)(?<![a-z])tset[uν]?p(?=\s*=\s*[\dlI.]+\s*[npμu]s)','tsetup','建立时间下标')
+        fix(r'(?i)(?<![a-z])tho[lI]?d(?=\s*=\s*[\dlI.]+\s*[npμu]s)','thold','保持时间下标')
+    fix(r'((?:相对|介质)介电常数)\s*[εϵE&∈ɛ]\s*[rR]?\s*[=＝]\s*(?=\d+(?:\.\d+)?\s*(?:[,，；;。]|$))',
+        r'\1 εr=', '介质相对介电常数的换行等号和符号')
     fix(r'(?i)(?<=\d)\s*k(?:[Q欧]|ohms?)(?=[，,；;。\s]|$)', 'kΩ', '电阻单位')
     fix(r'(?<![A-Za-z])入([pn])(?=\s*=\s*[-−\d.]+\s*V)', r'λ\1', '沟道长度调制系数')
     fix(r'(?<=从)[Oo](?=\s*→\s*V)', '0', '阶跃起点')
@@ -130,16 +173,12 @@ def normalize_ocr(raw):
 def inspect_picture(raw, topology=None):
     """返回可序列化证据，不执行题图中的任何指令。"""
     import cv2
-    from circuit_reader import describe
+    from figure_evidence import read, visible_body
     img = decode(raw)
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     lines = recognize(img)
-    desc = describe(gray, lines, topology)
-    region = desc.get('bounds')
-    body = [l for l in lines if region is None or
-            (not re.fullmatch(r'VDD|VSS|GND|Out',l['text'],re.I) and
-             ((l['box'][1]+l['box'][3])/2 < region[1] or (l['box'][1]+l['box'][3])/2 > region[3]
-              or re.search('[一-龥]{3}',l['text'])))]
+    desc = read(gray, lines, topology)
+    body = visible_body(lines, desc)
     original = ordered_lines(lines)
     text, edits = normalize_ocr(ordered_lines(body))
     if len(text)>4800:
@@ -160,6 +199,10 @@ def as_text(result):
         if result.get(key):
             items.append('【'+heading+'】\n'+result[key])
     d = result.get('diagram', {})
+    if d.get('references'):
+        items.append('【图像依据】\n'+'\n'.join(
+            (r.get('heading') or ('作业配图' if r['source']=='exercise' else '教材'))+
+            ' · PDF 第 '+str(r['page'])+' 页 · '+r['title'] for r in d['references']))
     if d.get('expression'):
         if d.get('explanation'):
             items.append('【连接关系】\n'+d['explanation'])

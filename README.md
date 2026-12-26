@@ -112,7 +112,11 @@ python read_circuit.py "题图.png" --input
 python read_circuit.py "题图.png" --json -o "识别记录.json"
 ~~~
 
-可识别部分竖直 MOS 符号构成的互补静态门、双传输门选择器、门链及分支、寄存器反馈、锁存器、总线和一阶 RC。单级静态 CMOS 会分离沟道、追踪导线连通分量，枚举串并联通路并检查上下拉互补性。图像识别有局限，真值表验证只对提取出的网络成立。请逐题裁剪并核对反相横线、栅泡、交点、上下标和单位。结构不完整时建议在输入框补充连接。
+粘贴截图后，题干和**图中信息**会回填到输入框。点**查看原图与识别记录**，可放大原图、标出线段和交点，或打开对应的 PDF 原页。可以直接改输入框里的条件或接线再检索。`!` 表示反相，`&` 表示与，`+` 表示或。
+
+程序先按画面查找作业和三本教材的插图，再核对局部笔画。覆盖作业中的 RC、密勒效应、串联管、反相器链、总线截面及波形、静态 CMOS、多米诺、传输门、锁存器、逻辑努力、计数器与寄存器时序。教材目录有 2,935 个图框，含分图和表格，其中 634 个另有人工核对的结构说明。
+
+新图也可独立提取线段、交叉点、反相端、波形边沿和部分门级连接。单级静态 CMOS 会检查上下拉是否互补。多级门的候选函数需要核对，尤其是交叉线、反馈和控制端。真值表只能验证已读出的网络。详见[读图方法、例子与验证范围](docs/figures.md)。
 
 ## 可选的本机 Qwen3-4B
 
@@ -138,12 +142,15 @@ python run.py --open
 python tests/test_cli_bridge.py
 python tests/test_cli_routes.py
 python tests/test_ocr.py
+python tests/test_figures.py
 python tests/test_textbooks.py
 python tests/test_bundled_data.py
 python tests/review_suite.py --recursive --report data/review_results.json
 ```
 
 读图测试会现场绘图，改变引脚名、导通极性、串并联拓扑、字号与线宽，检查断线和标注缺失时能否停止推断。可在未建库时单独运行。其余 96 道回归题覆盖确定性计算、表达式画图、选项匹配、条件不足和多步反求。结果反映的是这些已测用例的程序行为，不能直接推算模型答新题的正确率。
+
+还原数据库后，可以对真实作业图执行 `python tests/figure_review.py --all-ocr`，对真实教材图执行 `python tests/textbook_figure_review.py --reviewed`。加 `--report data/检查.json` 保存逐图结果。
 
 已安装 Node.js 时，可附加运行网页测试。
 

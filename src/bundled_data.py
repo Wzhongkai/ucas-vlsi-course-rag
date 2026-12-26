@@ -12,6 +12,13 @@ FILES = ('vlsi.sqlite3', 'course_rag.sqlite3', 'solutions.sqlite3', 'textbooks.s
 PART_BYTES = 32 * 1024 * 1024
 BUFFER = 1024 * 1024
 
+# 只允许替换已发布的原始库。用户改过的答案或尚未合并的 SQLite 事务必须保留。
+PREVIOUS_RELEASES = {
+    'solutions.sqlite3': (
+        {'size': 2846720, 'sha256': '3ef1b7d1d28d17e20d762ef0163a27dab2f9ae4f6b0f4b6c4ef64364a944588b'},
+    ),
+}
+
 
 def digest(path):
     with path.open('rb') as fp:
@@ -50,6 +57,12 @@ def manifest(folder):
 
 def matches(path, record):
     return path.is_file() and path.stat().st_size == record['size'] and digest(path) == record['sha256']
+
+
+def published_copy(path):
+    return (not path.is_symlink()
+            and not any(path.with_name(path.name + suffix).exists() for suffix in ('-wal', '-shm', '-journal'))
+            and any(matches(path, record) for record in PREVIOUS_RELEASES.get(path.name, ())))
 
 
 def unpack(folder, record, dest):
@@ -91,7 +104,7 @@ def _study_db(path):
 
 
 def stage(folder: Path, data: Path, temporary: Path, metadata):
-    """可更新旧笔记版，其他已有课程库不覆盖。自建教材库优先保留。"""
+    """更新旧笔记版和未修改的已知发行版，保留自建教材库。"""
     files = manifest(folder)
     changed = {}
     kept_books = False
@@ -105,7 +118,7 @@ def stage(folder: Path, data: Path, temporary: Path, metadata):
                     raise ValueError('已有教材库版本不兼容，请先备份并使用独立目录。')
                 kept_books = True
                 continue
-            if (data / 'solutions.sqlite3').exists() or not _study_db(dest):
+            if not published_copy(dest) and ((data / 'solutions.sqlite3').exists() or not _study_db(dest)):
                 raise ValueError('已有不同的课程库，已保留原文件。请在新的项目目录准备完整库。')
         tmp = temporary / name
         unpack(folder, files[name], tmp)

@@ -258,9 +258,19 @@ class Handler(BaseHTTPRequestHandler):
                 stem,_,figure=a.get('q','').partition('【图中信息】')
                 a['q']=stem.strip() or PHOTO_PROMPT
                 figure=figure.strip()
-                if re.search(r'(?m)^[ \t]*(?:上|下)拉导通[ \t]*[:=：＝]',figure):
+                if len(re.findall(r'(?m)^[ \t]*(?:上拉导通|选择端|上路下拉|求值阶段的下拉导通条件)[ \t]*[:=：＝]',figure))>1:
+                    attention.append('识别到多个电路，请分图提交或只保留要计算的连接。')
+                elif '求值阶段的下拉导通条件' in figure:
+                    from circuit_reader import parse_domino
+                    try:topology=parse_domino(figure)['topology']
+                    except ValueError as exc:attention.append(str(exc))
+                elif re.search(r'(?m)^[ \t]*(?:上|下)拉导通[ \t]*[:=：＝]',figure):
                     from mos_network import parse_static
                     try:topology=parse_static(figure)['topology']
+                    except ValueError as exc:attention.append(str(exc))
+                elif re.search(r'(?m)^[ \t]*(?:选择端|低时传入|高时传入)[ \t]*[:=：＝]',figure):
+                    from circuit_reader import parse_selector
+                    try:topology=parse_selector(figure)['topology']
                     except ValueError as exc:attention.append(str(exc))
                 elif '双传输门选择器' in figure or '上路使能' in figure:
                     from circuit_reader import parse_mux
@@ -282,7 +292,7 @@ class Handler(BaseHTTPRequestHandler):
                     ocr,figure=reading['text'],reading['figure']
                     shape=reading['diagram']
                     topology=shape.get('topology')
-                    if shape['kind']=='partial':
+                    if shape['kind']=='partial' or sum(bool(p.get('topology')) for p in shape.get('panels',[]))>1:
                         attention.extend(shape.get('review',[]))
                 elif not submitted:
                     with LOCK:topology=read_mux(images[0])
