@@ -47,6 +47,8 @@ cloud_keys.*
 **/homework.cards
 # 课件、原卷、个人包与本机运行记录
 *.pdf
+!/历年真题/
+!/历年真题/*.pdf
 *.ppt
 *.pptx
 *.docx
